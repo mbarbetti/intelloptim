@@ -16,6 +16,7 @@ def _handle(client: Client) -> StudyHandle:
     return StudyHandle(
         client=client, study_id="suid:abc", existed=False, n_trials=0,
         config_digest="digest-1",
+            direction="minimize",
     )  # fmt: skip
 
 

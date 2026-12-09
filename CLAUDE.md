@@ -35,6 +35,7 @@ src/intelloptim/
                     vendor-neutral policy, learner and executors, qiskit/ for
                     the only Qiskit code)
     protocols.py, errors.py, space.py
+  analysis.py     pure calculations behind the plots (stdlib only)
   client/         REST/WS SDK (Client, StudyHandle, Trial, errors) — httpx
   worker/         `intelloptim-worker` CLI (evaluator subcommand, worker and site
                   identity from the SLURM environment)
@@ -74,6 +75,10 @@ src/intelloptim/
   canonicalized_params, sampler_spec, pruner_spec)`, always computed with
   `study_identity(study_key, request)`; `study_key` is an opaque per-user or
   per-group key resolved by the server, never the API token.
+- Results are read-only and never use the call budget: `GET /studies/{id}/trials`
+  (filters, `after`/`limit` cursor in `X-Next-After`, 413 above the server cap),
+  `/importance`, `/best_trial`, and the authenticated `GET /version` (`sdk_version`,
+  `api_version`, `server_version`). Trial records carry only the latest value.
 - `trial_id` is an opaque handle; `number` is the position in the study.
 
 ## Samplers
@@ -126,7 +131,8 @@ with intopt.client.Client(url="...", token=...) as client:
 
 Client errors: `ConfigDigestMismatchError` (409), `StudyRebuildingError` (503),
 `StudyStoppedError` (410), `MissingTokenError`, `InsufficientQuotaError`,
-`StudyLimitExceededError`.
+`StudyLimitExceededError`, `IncompatibleServerError`, `ResultsRateLimitError`,
+`TrialHistoryTooLargeError`.
 
 ## Testing
 

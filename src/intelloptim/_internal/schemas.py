@@ -7,12 +7,14 @@ disagree on the protocol fail with a clear error instead of silently dropping
 data; :class:`WhoAmIResponse` is the one tolerant exception.
 
 The models are grouped by endpoint: study resolution, ``ask``/``tell``,
-``should_prune``, ``enqueue`` and authentication. :class:`TrialState` is shared
+``should_prune``, ``enqueue``, results (trial history and importance), the
+server version and authentication. :class:`TrialState` is shared
 by several of them.
 """
 
 from __future__ import annotations
 
+from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
@@ -22,7 +24,7 @@ from intelloptim.core.parameters import ParameterSpec
 from intelloptim.core.pruners import PrunerSpec
 from intelloptim.core.samplers import SamplerSpec
 
-API_VERSION = "v1"
+API_VERSION = "v2"
 """Version of the wire protocol, bumped on any breaking change to a model."""
 
 
@@ -280,21 +282,125 @@ class WhoAmIResponse(BaseModel):
     group_calls_remaining: Optional[int] = None
 
 
+class TrialRecord(BaseModel):
+    """One row of a study's trial history, from ``GET /studies/{id}/trials``.
+
+    A record carries the latest value of the trial only: the intermediate values
+    reported for pruning are never exposed.
+
+    Attributes:
+        number (int): Position of the trial in the study.
+        trial_id (str): Opaque handle of the trial, as returned by ``ask``.
+        state (TrialState): Lifecycle state of the trial.
+        value (Optional[float]): Objective value; ``None`` if the trial has no
+            value or the study is multi-objective.
+        params (Dict[str, Any]): Sampled parameter values by name. Categorical
+            choices keep their JSON type.
+        datetime_start (Optional[datetime]): Time the trial started.
+        datetime_complete (Optional[datetime]): Time the trial finished.
+        duration_seconds (Optional[float]): Seconds between start and finish;
+            ``None`` while the trial is unfinished.
+        worker (Optional[str]): Worker that evaluated the trial. Set only when
+            the caller asked for the sources and owns the study.
+        site (Optional[str]): Site the worker ran at, under the same condition.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    number: int
+    trial_id: str
+    state: TrialState
+    value: Optional[float] = None
+    params: Dict[str, Any]
+    datetime_start: Optional[datetime] = None
+    datetime_complete: Optional[datetime] = None
+    duration_seconds: Optional[float] = None
+    worker: Optional[str] = None
+    site: Optional[str] = None
+
+
+class ImportanceResponse(BaseModel):
+    """Response of ``GET /studies/{id}/importance``.
+
+    Attributes:
+        available (bool): Whether scores could be computed.
+        importances (Dict[str, float]): Importance of each parameter by name.
+        reason (Optional[str]): Why scores are unavailable, when ``available``
+            is ``False``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    available: bool
+    importances: Dict[str, float] = Field(default_factory=dict)
+    reason: Optional[str] = None
+
+
+class SharedStudySummary(BaseModel):
+    """A study whose results another user shared with the caller.
+
+    It carries no configuration: the owner keeps the search space and the
+    sampler private. The server returns more fields than the SDK uses, and they
+    are ignored.
+
+    Attributes:
+        study_id (str): Identifier of the study.
+        name (str): Study name.
+        direction (str): ``"minimize"`` or ``"maximize"``.
+        n_trials (int): Total number of trials.
+        n_complete (int): Number of completed trials.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    study_id: str
+    name: str
+    direction: str
+    n_trials: int = 0
+    n_complete: int = 0
+
+
+class VersionResponse(BaseModel):
+    """Response of ``GET /version``: what the server runs.
+
+    The fields are deliberately explicit about which component they describe, so
+    that a client can tell the SDK installed on the server from the server
+    itself.
+
+    Attributes:
+        sdk_version (str): Version of the ``intelloptim`` SDK package installed
+            on the server. The samplers and pruners a study can use depend on
+            it.
+        api_version (str): Version of the wire protocol the server speaks.
+        server_version (str): Version of the ``intelloptim-server`` package.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    sdk_version: str
+    api_version: str
+    server_version: str
+
+
 __all__ = [
     "API_VERSION",
     "AskRequest",
     "AskResponse",
     "EnqueueRequest",
     "EnqueueResponse",
+    "ImportanceResponse",
     "ParameterSpec",
     "PrunerSpec",
     "SamplerSpec",
+    "SharedStudySummary",
     "ShouldPruneRequest",
     "ShouldPruneResponse",
     "StudyResolveRequest",
     "StudyResolveResponse",
     "TellRequest",
     "TellResponse",
+    "TrialRecord",
     "TrialState",
+    "VersionResponse",
     "WhoAmIResponse",
 ]

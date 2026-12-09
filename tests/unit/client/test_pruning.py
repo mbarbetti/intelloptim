@@ -70,6 +70,7 @@ def setup(token: str) -> Iterator[Callable[[], Any]]:
             existed=False,
             n_trials=0,
             config_digest="digest-1",
+            direction="minimize",
         )
         return study, server
 

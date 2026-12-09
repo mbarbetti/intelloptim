@@ -14,16 +14,20 @@ An error response from the server is translated by the HTTP status code:
 - ``410`` → :class:`StudyStoppedError`
 - ``503`` → :class:`StudyRebuildingError`
 - ``403`` reporting the active-study cap → :class:`StudyLimitExceededError`
+- ``413`` on a trial-history read → :class:`TrialHistoryTooLargeError`
 - ``429`` on ``/should_prune`` → :class:`PruneRateLimitError`
+- ``429`` on a results read (``/trials``, ``/importance``) →
+  :class:`ResultsRateLimitError`
 - any other 4xx or 5xx, including ``401`` (invalid token) and ``429`` (quota
   exhausted on the server) → :class:`IntelloptimAPIError`
 
-Three errors are raised locally, before any request is sent:
+Four errors are raised locally, before any request is sent:
 
 - :class:`MissingTokenError` — no API token could be found.
 - :class:`InsecureTokenFileError` — the on-disk token file is unsafe to read.
 - :class:`InsufficientQuotaError` — the requested number of trials exceeds the
   remaining call budget.
+- :class:`IncompatibleServerError` — the server speaks another protocol version.
 
 :class:`StudyLimitExceededError` is the server's refusal to create a study
 because the active-study cap has been reached.
@@ -172,6 +176,48 @@ class PruneRateLimitError(IntelloptimError):
         self.retry_after_seconds = retry_after_seconds
 
 
+class ResultsRateLimitError(IntelloptimError):
+    """Raised when reads of a study's results exceed the server's rate limit.
+
+    Reading the trial history or the importance is limited per minute. Retry
+    after the suggested delay.
+
+    Args:
+        message (str): Description of the rate-limit response.
+        retry_after_seconds (Optional[float]): Seconds to wait before retrying,
+            taken from the ``Retry-After`` response header. ``None`` when the
+            server did not provide a valid delay. Defaults to ``None``.
+
+    Attributes:
+        retry_after_seconds (Optional[float]): Suggested wait before retrying.
+    """
+
+    def __init__(
+        self, message: str, retry_after_seconds: Optional[float] = None
+    ) -> None:
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds
+
+
+class TrialHistoryTooLargeError(IntelloptimError):
+    """Raised when a trial history is too large to be read in one request.
+
+    The server refuses to return more than its cap of trials at once. Read the
+    history in pages instead, with ``limit`` and ``after``, or with
+    :meth:`~intelloptim.client.StudyHandle.iter_trials`, which does it for you.
+    """
+
+
+class IncompatibleServerError(IntelloptimError):
+    """Raised when the server speaks a different version of the wire protocol.
+
+    The SDK checks the protocol version of the server before it creates a
+    study, because a mismatch otherwise surfaces later as a confusing
+    validation error. Install a version of ``intelloptim`` that matches the
+    server.
+    """
+
+
 class InsufficientQuotaError(IntelloptimError):
     """Raised before any trial runs when ``n_trials`` exceeds the call budget.
 
@@ -196,16 +242,19 @@ class StudyLimitExceededError(IntelloptimError):
 
 __all__ = [
     "ConfigDigestMismatchError",
+    "IncompatibleServerError",
     "InsufficientQuotaError",
     "InsecureTokenFileError",
     "IntelloptimAPIError",
     "IntelloptimError",
     "MissingTokenError",
     "PruneRateLimitError",
+    "ResultsRateLimitError",
     "StudyLimitExceededError",
     "StudyNotFoundError",
     "StudyRebuildingError",
     "StudyStoppedError",
+    "TrialHistoryTooLargeError",
     "TrialNotFoundError",
     "TrialPruned",
 ]

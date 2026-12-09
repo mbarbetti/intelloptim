@@ -29,6 +29,9 @@ Samplers with heavier requirements are optional extras:
    * - ``quantum-ibm``
      - ``qiskit-ibm-runtime``
      - quantum samplers on IBM hardware
+   * - ``plot``
+     - ``matplotlib``
+     - the ``plot_*`` figures of a study's results
    * - ``samplers``
      - ``gp``, ``qmc`` and ``quantum``
      - everything a server needs to resolve any sampler

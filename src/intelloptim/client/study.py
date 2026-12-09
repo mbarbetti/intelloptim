@@ -43,7 +43,6 @@ that this client and the study disagree on its configuration.
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
-from urllib.parse import quote
 
 from intelloptim._internal.logging import get_logger
 from intelloptim._internal.schemas import (
@@ -57,6 +56,7 @@ from intelloptim._internal.schemas import (
     TrialState,
 )
 from intelloptim.client.errors import InsufficientQuotaError, TrialPruned
+from intelloptim.client.results import StudyResults, _path_segment
 from intelloptim.client.trial import Trial
 
 if TYPE_CHECKING:
@@ -66,12 +66,7 @@ if TYPE_CHECKING:
 _log = get_logger(__name__)
 
 
-def _path_segment(value: str) -> str:
-    """Encode an opaque identifier for use as exactly one URL path segment."""
-    return quote(value, safe="")
-
-
-class StudyHandle:
+class StudyHandle(StudyResults):
     """A handle to a study that lives on the server.
 
     Args:
@@ -86,6 +81,8 @@ class StudyHandle:
         config_digest (str): Digest of the study configuration, computed
             locally and attached to every request so that the server can
             detect drift.
+        direction (str): ``"minimize"`` or ``"maximize"``, as declared when
+            the study was created.
     """
 
     def __init__(
@@ -96,9 +93,9 @@ class StudyHandle:
         existed: bool,
         n_trials: int,
         config_digest: str,
+        direction: str,
     ) -> None:
-        self._client = client
-        self._study_id = study_id
+        super().__init__(client=client, study_id=study_id, direction=direction)
         self._existed = existed
         self._initial_n_trials = n_trials
         self._config_digest = config_digest
@@ -106,11 +103,6 @@ class StudyHandle:
     # ------------------------------------------------------------------
     # properties
     # ------------------------------------------------------------------
-
-    @property
-    def id(self) -> str:
-        """The content-addressed identifier of the study."""
-        return self._study_id
 
     @property
     def existed(self) -> bool:
@@ -378,34 +370,6 @@ class StudyHandle:
                 self.tell(trial, value=None, state=TrialState.FAILED)
                 continue
             self.tell(trial, value, state=TrialState.COMPLETE)
-
-    # ------------------------------------------------------------------
-    # introspection
-    # ------------------------------------------------------------------
-
-    @property
-    def best_trial(self) -> Optional[Trial]:
-        """The best completed trial of the study, if there is one.
-
-        Each access asks the server, so the result reflects the trials of every
-        client up to that moment.
-
-        Returns:
-            Optional[Trial]: The best trial, with its ``value`` set, or ``None``
-            if no trial has completed yet.
-        """
-        response = self._client._get(
-            f"/studies/{_path_segment(self._study_id)}/best_trial"
-        )
-        payload = response.json()
-        if not payload.get("available", False):
-            return None
-        return Trial(
-            trial_id=payload["trial_id"],
-            number=payload["number"],
-            params=payload["params"],
-            value=payload["value"],
-        )
 
 
 __all__ = ["StudyHandle"]
