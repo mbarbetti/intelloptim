@@ -15,11 +15,23 @@ version is below 1.0, minor releases may contain breaking changes.
   `Client.shared_studies` and `Client.study_results`. Records carry the latest
   value of each trial only.
 - `Client.server_version`, and a protocol check in `create_study` that raises
-  `IncompatibleServerError` on a different `API_VERSION`.
+  `IncompatibleServerError` on a different `API_VERSION`. The error, and the
+  warning for a server on an older release, say which `pip install` aligns the
+  SDK with the server; a server on a newer release gets an info record.
 - Plots of a study (`plot_history`, `plot_importance`, `plot_scatter`,
   `plot_distribution`) behind the new `plot` extra, and `intelloptim.analysis`
-  with the calculations behind them.
+  with the calculations behind them. The plots take `color`, `cmap`, `size` and
+  `bins`, and `plot_distribution` and `analysis.robust_bins` take the
+  `quantile_range` of the robust bin strategy (default `(0.2, 0.8)`, as in the
+  dashboard).
+- A plotting guide in the documentation, with the figures of every plot and how
+  to personalize them (`scripts/generate_plot_images.py` rebuilds the images).
 - Errors `ResultsRateLimitError` and `TrialHistoryTooLargeError`.
+- `ErrorCode`, the enum of the machine-readable codes an error response can
+  carry (`study_limit_exceeded`, `quota_exceeded`). The client ignores a code it
+  does not know.
+- `AuditEvent` and `AuditOutcome`, enums of the audit event names and outcomes,
+  accepted by `audit.emit`.
 - Wire models `TrialRecord`, `ImportanceResponse`, `VersionResponse` and
   `SharedStudySummary`.
 - Audit events for study sharing: `study.share.added`, `study.share.removed`,

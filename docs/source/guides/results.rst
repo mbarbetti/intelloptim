@@ -50,6 +50,10 @@ Install the extra, then draw the figures; each returns a Matplotlib figure:
    study.plot_scatter("lr", "momentum")
    study.plot_distribution("lr")
 
+Each method takes ``ax`` to draw on your own axes, and keyword options to style
+the figure. :doc:`plotting` shows every plot, how to read it and how to
+personalize it.
+
 Only completed trials with a value are drawn. The numbers behind them (running
 best, improvement points, rolling mean, summary statistics, robust bins) are
 available without Matplotlib in :mod:`intelloptim.analysis`.
