@@ -51,32 +51,34 @@ classifiers = [
 #   httpx     REST/WS client
 #   click     the `intelloptim-worker` command
 dependencies = [
-    "pydantic>=2.14.2,<3",
-    "optuna>=5.0.0",
-    "numpy>=2.4.6",
-    "httpx>=0.28.1",
-    "click>=8.5.0",
+    "pydantic>=2.6,<3",
+    "optuna>=5.0",
+    "numpy>=2.0",
+    "httpx>=0.27",
+    "click>=8.1",
 ]
 
 [project.optional-dependencies]
 # Optional runtime packages of samplers. They are checked when a sampler is
 # resolved (see `algorithms/samplers.py`), which raises an error naming the
 # extra to install if one is missing.
+#   gp   the `GP` sampler: Optuna's GPSampler needs torch and scipy
+#   qmc  the `QMC` sampler: scipy
 gp = [
-    "torch>=2.15.0",
-    "scipy>=1.17.1",
+    "torch>=2.3",
+    "scipy>=1.13",
 ]
 qmc = [
-    "scipy>=1.17.1",
+    "scipy>=1.13",
 ]
 # Quantum policy samplers: `quantum` simulates with Qiskit; `quantum-ibm` adds
 # access to IBM hardware.
 quantum = [
-    "qiskit>=2.6.1",
+    "qiskit>=2.0",
 ]
 quantum-ibm = [
     "intelloptim[quantum]",
-    "qiskit-ibm-runtime>=0.51.0",
+    "qiskit-ibm-runtime>=0.45",
 ]
 # Figures of a study's results (`StudyHandle.plot_*`).
 plot = [
@@ -144,9 +146,7 @@ target-version = "py311"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-# Pyupgrade rules (UP) are deliberately omitted: per the project owner's
-# preference, code uses the explicit `typing.List/Dict/Optional/Union`
-# style rather than the PEP 585 / PEP 604 builtins-and-pipes form.
+# The code uses `typing.List/Dict/Optional/Union`, so pyupgrade (UP) is not enabled.
 select = [
     "E",   # pycodestyle errors
     "W",   # pycodestyle warnings

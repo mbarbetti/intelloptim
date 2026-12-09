@@ -39,10 +39,28 @@ mypy src/intelloptim
 nox                                # all of the above, in isolated environments
 nox -s tests-3.14                  # the tests on one Python version, with coverage
 nox -s docs                         # strict Sphinx documentation build
+nox -s lowest                       # tests with each runtime dependency at its lower bound
 ```
 
 Tests marked `hardware` talk to a real quantum device. They are skipped unless
 you opt in explicitly, and they never run in CI.
+
+## Lower bounds of the dependencies
+
+Each `>=` in `pyproject.toml` is the oldest release that `nox -s lowest` runs the
+whole test suite against: the base install and the `plot`, `quantum` and `qmc`
+extras, on the oldest supported Python. Raise a bound only when the code needs a
+newer release, not to follow the latest one; Dependabot is set to
+`increase-if-necessary` for the same reason.
+
+The `gp` and `quantum-ibm` extras are not part of that session (torch is a
+multi-gigabyte install, and the hardware tests never run in CI), so their bounds
+are derived from the others:
+
+- `torch>=2.3`: Optuna sets no bound for torch, and the `numpy>=2.0` bound needs
+  a torch built for NumPy 2, which starts at 2.3.
+- `qiskit-ibm-runtime>=0.45`: the first release that requires `qiskit>=2.0`.
+- `scipy>=1.13`: the first release that supports NumPy 2.
 
 ## Documentation publishing
 
