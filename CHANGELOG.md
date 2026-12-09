@@ -7,6 +7,8 @@ version is below 1.0, minor releases may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+
 ### Added
 
 - Reading results: `StudyHandle.trials`, `iter_trials`, `to_records` and
@@ -116,6 +118,7 @@ First public release.
   worker_id=...)`), derived from the SLURM environment.
 - Optional extras: `gp`, `qmc`, `quantum`, `quantum-ibm`, `samplers`.
 
-[Unreleased]: https://github.com/mbarbetti/intelloptim/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/mbarbetti/intelloptim/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/mbarbetti/intelloptim/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/mbarbetti/intelloptim/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/mbarbetti/intelloptim/releases/tag/v0.1.0
