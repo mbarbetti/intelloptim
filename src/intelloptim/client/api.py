@@ -24,6 +24,8 @@ opening a real socket.
 
 from __future__ import annotations
 
+import re
+from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 import httpx
@@ -32,6 +34,7 @@ from intelloptim._internal.hashing import config_digest as _config_digest
 from intelloptim._internal.logging import get_logger
 from intelloptim._internal.schemas import (
     API_VERSION,
+    ErrorCode,
     SharedStudySummary,
     StudyResolveRequest,
     StudyResolveResponse,
@@ -73,6 +76,35 @@ def _minor(version: str) -> Tuple[int, int]:
         return int(parts[0]), int(parts[1])
     except (IndexError, ValueError):
         return 0, 0
+
+
+_RELEASE = re.compile(r"^(\d+)\.(\d+)\.\d+$")
+_API_NUMBER = re.compile(r"^v(\d+)$")
+
+
+def _install_command(server_sdk_version: str) -> Optional[str]:
+    """Return the ``pip`` command that aligns this SDK with a server's, if known.
+
+    The command allows any patch release of the server's minor version. A
+    pre-release or development version of the server has no such command,
+    since it is not necessarily published.
+
+    Args:
+        server_sdk_version (str): Version of ``intelloptim`` the server runs.
+
+    Returns:
+        Optional[str]: The command, or ``None`` if the version is not a release.
+    """
+    match = _RELEASE.match(server_sdk_version)
+    if match is None:
+        return None
+    return f'pip install "intelloptim~={match.group(1)}.{match.group(2)}.0"'
+
+
+def _api_number(api_version: str) -> Optional[int]:
+    """Return ``2`` for ``"v2"``, or ``None`` for any other form."""
+    match = _API_NUMBER.match(api_version)
+    return int(match.group(1)) if match else None
 
 
 class Client:
@@ -305,25 +337,67 @@ class Client:
     def _check_compatibility(self) -> None:
         """Compare the server's versions with this SDK's.
 
+        The message of the error, of the warning for a server on an older SDK
+        and of the info record for a server on a newer one names the release of
+        ``intelloptim`` the server runs and, for a release, the ``pip`` command
+        that installs a matching SDK.
+
         Raises:
             IncompatibleServerError: If the wire protocol versions differ.
         """
         server = self.server_version()
         if server is None:
             return
+        command = _install_command(server.sdk_version)
         if server.api_version != API_VERSION:
             raise IncompatibleServerError(
                 f"The server speaks protocol {server.api_version!r} but this "
-                f"SDK speaks {API_VERSION!r}. Install the intelloptim release "
-                f"that matches the server (it runs intelloptim "
-                f"{server.sdk_version})."
+                f"SDK speaks {API_VERSION!r}. "
+                + self._alignment_advice(
+                    server.api_version, server.sdk_version, command
+                )
             )
-        if _minor(server.sdk_version) < _minor(__version__):
+        server_minor, local_minor = _minor(server.sdk_version), _minor(__version__)
+        suffix = f" To match the server, run: {command}" if command else ""
+        if server_minor < local_minor:
             _log.warning(
                 f"The server runs intelloptim {server.sdk_version}, older than "
                 f"this SDK ({__version__}). Samplers added since then may be "
-                f"unavailable on the server."
+                f"unavailable on the server.{suffix}"
             )
+        elif server_minor > local_minor:
+            _log.info(
+                f"The server runs intelloptim {server.sdk_version}, newer than "
+                f"this SDK ({__version__}). Features added since then are not "
+                f"available in this SDK.{suffix}"
+            )
+
+    @staticmethod
+    def _alignment_advice(
+        server_api: str, server_sdk: str, command: Optional[str]
+    ) -> str:
+        """Say how to bring the SDK and the server onto the same protocol.
+
+        Args:
+            server_api (str): Protocol version the server speaks.
+            server_sdk (str): Version of ``intelloptim`` the server runs.
+            command (Optional[str]): The ``pip`` command for that version, if any.
+
+        Returns:
+            str: One or two sentences for an error message.
+        """
+        install = f" (run: {command})" if command else ""
+        match = f"the release the server runs, intelloptim {server_sdk}{install}"
+        server_number = _api_number(server_api)
+        local_number = _api_number(API_VERSION)
+        if server_number is not None and local_number is not None:
+            if server_number > local_number:
+                return f"The server is newer: install {match}."
+            return (
+                f"The server is older than this SDK: ask its administrator to "
+                f"upgrade it, or install {match}."
+            )
+        return f"Install {match}."
 
     # ------------------------------------------------------------------
     # identity / quota (internal)
@@ -423,15 +497,22 @@ class Client:
         return response.text or None
 
     @staticmethod
-    def _detail_code(response: httpx.Response) -> Optional[str]:
-        """Return the machine-readable ``code`` of an error response, if any."""
+    def _detail_code(response: httpx.Response) -> Optional[ErrorCode]:
+        """Return the machine-readable ``code`` of an error response, if any.
+
+        A code this SDK does not know, for example one added by a newer server,
+        is reported as ``None``.
+        """
         try:
             body = response.json()
         except Exception:  # pragma: no cover - non-JSON error body
             return None
         if isinstance(body, dict) and isinstance(body.get("detail"), dict):
-            code = body["detail"].get("code")
-            return code if isinstance(code, str) else None
+            raw = body["detail"].get("code")
+            try:
+                return ErrorCode(raw)
+            except ValueError:
+                return None
         return None
 
     def _raise_for_status(self, response: httpx.Response, *, path: str) -> None:
@@ -466,38 +547,43 @@ class Client:
         except ValueError:
             retry_after = None
 
-        if code == 404:
+        if code == HTTPStatus.NOT_FOUND:
             # ``/tell`` endpoint is the only place 404 means "trial",
             # everything else means "study".
             if "/trials/" in path:
                 raise TrialNotFoundError(detail or "trial not found")
             raise StudyNotFoundError(detail or "study not found")
-        if code == 409:
+        if code == HTTPStatus.CONFLICT:
             raise ConfigDigestMismatchError(
                 detail or "config_digest does not match stored study"
             )
-        if code == 403 and self._detail_code(response) == "study_limit_exceeded":
+        if (
+            code == HTTPStatus.FORBIDDEN
+            and self._detail_code(response) == ErrorCode.STUDY_LIMIT_EXCEEDED
+        ):
             raise StudyLimitExceededError(
                 "Active study limit reached. Delete an existing study to free a "
                 "slot, or contact your admin to upgrade your role."
             )
-        if code == 413:
+        if code == HTTPStatus.REQUEST_ENTITY_TOO_LARGE:
             raise TrialHistoryTooLargeError(
                 detail or "the trial history is too large to read at once"
             )
-        if code == 410:
+        if code == HTTPStatus.GONE:
             raise StudyStoppedError(detail or "study is stopped")
-        if code == 503:
+        if code == HTTPStatus.SERVICE_UNAVAILABLE:
             raise StudyRebuildingError(
                 detail or "study is rebuilding", retry_after_seconds=retry_after
             )
-        if code == 429 and path.endswith("/should_prune"):
+        if code == HTTPStatus.TOO_MANY_REQUESTS and path.endswith("/should_prune"):
             raise PruneRateLimitError(
                 detail or "should_prune rate limit exceeded",
                 retry_after_seconds=retry_after,
             )
 
-        if code == 429 and (path.endswith("/trials") or path.endswith("/importance")):
+        if code == HTTPStatus.TOO_MANY_REQUESTS and (
+            path.endswith("/trials") or path.endswith("/importance")
+        ):
             raise ResultsRateLimitError(
                 detail or "results rate limit exceeded",
                 retry_after_seconds=retry_after,

@@ -213,8 +213,9 @@ class IncompatibleServerError(IntelloptimError):
 
     The SDK checks the protocol version of the server before it creates a
     study, because a mismatch otherwise surfaces later as a confusing
-    validation error. Install a version of ``intelloptim`` that matches the
-    server.
+    validation error. The message names the release of ``intelloptim`` the
+    server runs and, for a published release, the ``pip`` command that installs
+    a matching SDK.
     """
 
 

@@ -199,12 +199,67 @@ def test_create_study_rejects_another_protocol_version(
         )
 
 
+@pytest.mark.parametrize(
+    ("api", "sdk", "expected"),
+    [
+        ("v1", "0.1.4", ["The server is older", 'pip install "intelloptim~=0.1.0"']),
+        ("v9", "0.9.2", ["The server is newer", 'pip install "intelloptim~=0.9.0"']),
+        ("v9", "0.9.0rc1", ["The server is newer", "intelloptim 0.9.0rc1"]),
+        ("beta", "1.0.0", ['pip install "intelloptim~=1.0.0"']),
+    ],
+    ids=["older-server", "newer-server", "prerelease", "unparsable-api"],
+)
+def test_protocol_mismatch_suggests_the_matching_sdk(
+    client: Client, server: Server, api: str, sdk: str, expected: List[str]
+) -> None:
+    server.routes["/version"] = _version(api=api, sdk=sdk)
+    with pytest.raises(IncompatibleServerError) as excinfo:
+        client._check_compatibility()
+    message = str(excinfo.value)
+    assert all(part in message for part in expected)
+    if sdk.endswith("rc1"):
+        assert "pip install" not in message
+
+
 def test_older_server_sdk_logs_a_warning(
     client: Client, server: Server, log_records: pytest.LogCaptureFixture
 ) -> None:
     server.routes["/version"] = _version(sdk="0.0.1")
     client._check_compatibility()
     assert "older than this SDK" in log_records.text
+    assert 'pip install "intelloptim~=0.0.0"' in log_records.text
+
+
+def test_newer_server_sdk_logs_an_info_hint(
+    client: Client, server: Server, log_records: pytest.LogCaptureFixture
+) -> None:
+    with log_records.at_level("INFO", logger="intelloptim"):
+        server.routes["/version"] = _version(sdk="99.4.2")
+        client._check_compatibility()
+    [record] = [
+        r for r in log_records.records if "newer than this SDK" in r.getMessage()
+    ]
+    assert record.levelname == "INFO"
+    assert 'pip install "intelloptim~=99.4.0"' in record.getMessage()
+
+
+def test_newer_server_patch_release_logs_nothing(
+    client: Client, server: Server, log_records: pytest.LogCaptureFixture
+) -> None:
+    major, minor = __version__.split(".")[:2]
+    server.routes["/version"] = _version(sdk=f"{major}.{minor}.99")
+    with log_records.at_level("INFO", logger="intelloptim"):
+        client._check_compatibility()
+    assert "newer than this SDK" not in log_records.text
+
+
+def test_older_prerelease_server_sdk_warns_without_a_command(
+    client: Client, server: Server, log_records: pytest.LogCaptureFixture
+) -> None:
+    server.routes["/version"] = _version(sdk="0.0.1.dev3+gabc")
+    client._check_compatibility()
+    assert "older than this SDK" in log_records.text
+    assert "pip install" not in log_records.text
 
 
 def test_matching_server_sdk_logs_nothing(

@@ -7,6 +7,7 @@ from typing import Iterator
 import httpx
 import pytest
 
+from intelloptim._internal.schemas import ErrorCode
 from intelloptim.client.api import Client
 from intelloptim.client.errors import (
     ConfigDigestMismatchError,
@@ -208,3 +209,20 @@ def test_other_403_responses_stay_generic_api_errors(mock_client, body) -> None:
     with pytest.raises(IntelloptimAPIError) as excinfo:
         mock_client._post_json("/studies/resolve", {})
     assert excinfo.value.status_code == 403
+
+
+@pytest.mark.parametrize(
+    ("detail", "expected"),
+    [
+        ({"code": "study_limit_exceeded"}, ErrorCode.STUDY_LIMIT_EXCEEDED),
+        ({"code": "quota_exceeded"}, ErrorCode.QUOTA_EXCEEDED),
+        ({"code": "added_by_a_newer_server"}, None),
+        ({"code": 7}, None),
+        ({"other": 1}, None),
+        ("plain text", None),
+    ],
+    ids=["limit", "quota", "unknown", "non-string", "no-code", "text-detail"],
+)
+def test_detail_code_returns_a_known_code_or_none(detail, expected) -> None:
+    response = httpx.Response(403, json={"detail": detail})
+    assert Client._detail_code(response) is expected

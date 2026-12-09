@@ -53,6 +53,22 @@ class TrialState(str, Enum):
     """The evaluation raised; ``value`` is ``None``."""
 
 
+class ErrorCode(str, Enum):
+    """Machine-readable ``code`` that an error response may carry in its detail.
+
+    A server sets it in the ``detail`` object of an error response, next to
+    other fields, so that a client can tell apart errors that share a status
+    code. The string values are part of the wire protocol. A client must treat a
+    code it does not know as no code, since a newer server can add some.
+    """
+
+    STUDY_LIMIT_EXCEEDED = "study_limit_exceeded"
+    """``403``: creating the study would exceed the cap of active studies."""
+
+    QUOTA_EXCEEDED = "quota_exceeded"
+    """``429``: the monthly call budget of the user, group or member is used up."""
+
+
 class StudyResolveRequest(BaseModel):
     """Body of ``POST /studies/resolve``.
 
@@ -388,6 +404,7 @@ __all__ = [
     "AskResponse",
     "EnqueueRequest",
     "EnqueueResponse",
+    "ErrorCode",
     "ImportanceResponse",
     "ParameterSpec",
     "PrunerSpec",

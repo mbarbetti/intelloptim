@@ -231,3 +231,11 @@ def test_version_response_names_each_component() -> None:
 
     v = VersionResponse(sdk_version="0.2.0", api_version="v2", server_version="0.1.0")
     assert (v.sdk_version, v.api_version, v.server_version) == ("0.2.0", "v2", "0.1.0")
+
+
+def test_error_code_values_are_the_wire_strings() -> None:
+    from intelloptim._internal.schemas import ErrorCode
+
+    assert ErrorCode.STUDY_LIMIT_EXCEEDED.value == "study_limit_exceeded"
+    assert ErrorCode.QUOTA_EXCEEDED.value == "quota_exceeded"
+    assert ErrorCode("quota_exceeded") is ErrorCode.QUOTA_EXCEEDED
