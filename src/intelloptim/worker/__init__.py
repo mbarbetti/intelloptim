@@ -10,5 +10,3 @@ SLURM environment.
 Modules:
     cli: The ``intelloptim-worker`` console script, installed as a command.
 """
-
-__all__ = ["cli"]
