@@ -18,6 +18,7 @@ def _handle(client: Client) -> StudyHandle:
         existed=False,
         n_trials=0,
         config_digest="digest-1",
+        direction="minimize",
     )
 
 
@@ -57,6 +58,7 @@ def test_opaque_identifiers_are_encoded_as_single_path_segments(token: str) -> N
             existed=False,
             n_trials=0,
             config_digest="digest-1",
+            direction="minimize",
         )
         handle.enqueue({"x": 0.5})
     assert paths == [b"/studies/study%2Fid%3Fx/enqueue"]

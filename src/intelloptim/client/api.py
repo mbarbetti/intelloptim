@@ -24,38 +24,87 @@ opening a real socket.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+import re
+from http import HTTPStatus
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 import httpx
 
 from intelloptim._internal.hashing import config_digest as _config_digest
 from intelloptim._internal.logging import get_logger
 from intelloptim._internal.schemas import (
+    API_VERSION,
+    ErrorCode,
+    SharedStudySummary,
     StudyResolveRequest,
     StudyResolveResponse,
+    VersionResponse,
     WhoAmIResponse,
 )
 from intelloptim.client.auth import resolve_token
 from intelloptim.client.errors import (
     ConfigDigestMismatchError,
+    IncompatibleServerError,
     IntelloptimAPIError,
     PruneRateLimitError,
+    ResultsRateLimitError,
     StudyLimitExceededError,
     StudyNotFoundError,
     StudyRebuildingError,
     StudyStoppedError,
+    TrialHistoryTooLargeError,
     TrialNotFoundError,
 )
 from intelloptim.core.parameters import ParameterSpec
 from intelloptim.core.pruners import NopPrunerSpec, PrunerSpec
+from intelloptim.version import __version__
 
 _log = get_logger(__name__)
 
 if TYPE_CHECKING:
+    from intelloptim.client.results import StudyResults
     from intelloptim.client.study import StudyHandle
     from intelloptim.core.samplers import SamplerSpec
 
 DEFAULT_TIMEOUT = httpx.Timeout(connect=5.0, read=30.0, write=10.0, pool=5.0)
+
+
+def _minor(version: str) -> Tuple[int, int]:
+    """Return the ``(major, minor)`` of a version string, or ``(0, 0)``."""
+    parts = version.split(".")
+    try:
+        return int(parts[0]), int(parts[1])
+    except (IndexError, ValueError):
+        return 0, 0
+
+
+_RELEASE = re.compile(r"^(\d+)\.(\d+)\.\d+$")
+_API_NUMBER = re.compile(r"^v(\d+)$")
+
+
+def _install_command(server_sdk_version: str) -> Optional[str]:
+    """Return the ``pip`` command that aligns this SDK with a server's, if known.
+
+    The command allows any patch release of the server's minor version. A
+    pre-release or development version of the server has no such command,
+    since it is not necessarily published.
+
+    Args:
+        server_sdk_version (str): Version of ``intelloptim`` the server runs.
+
+    Returns:
+        Optional[str]: The command, or ``None`` if the version is not a release.
+    """
+    match = _RELEASE.match(server_sdk_version)
+    if match is None:
+        return None
+    return f'pip install "intelloptim~={match.group(1)}.{match.group(2)}.0"'
+
+
+def _api_number(api_version: str) -> Optional[int]:
+    """Return ``2`` for ``"v2"``, or ``None`` for any other form."""
+    match = _API_NUMBER.match(api_version)
+    return int(match.group(1)) if match else None
 
 
 class Client:
@@ -101,6 +150,8 @@ class Client:
         self._url = url.rstrip("/")
         self._token = resolve_token(token)
         self._who_am_i: Optional[WhoAmIResponse] = None
+        self._server_version: Optional[VersionResponse] = None
+        self._version_checked = False
         if http_client is not None:
             self._http = http_client
             self._owns_http = False
@@ -180,6 +231,8 @@ class Client:
             already existed.
 
         Raises:
+            IncompatibleServerError: If the server speaks another version of the
+                wire protocol.
             StudyLimitExceededError: If the study does not exist yet and the
                 server refuses to create it because the caller has reached the
                 cap on active studies. Resolving a study that already exists is
@@ -189,6 +242,7 @@ class Client:
         """
         from intelloptim.client.study import StudyHandle  # late: cycles
 
+        self._check_compatibility()
         self._fetch_who_am_i()
 
         request = StudyResolveRequest(
@@ -214,7 +268,136 @@ class Client:
             existed=result.existed,
             n_trials=result.n_trials,
             config_digest=local_digest,
+            direction=direction,
         )
+
+    def shared_studies(self) -> List[SharedStudySummary]:
+        """List the studies other users shared with the caller.
+
+        Returns:
+            List[SharedStudySummary]: One summary per shared study, without any
+            configuration.
+
+        Raises:
+            IntelloptimAPIError: For any error response from the server.
+        """
+        response = self._get("/studies/shared")
+        return [SharedStudySummary.model_validate(row) for row in response.json()]
+
+    def study_results(self, study_id: str, direction: str) -> "StudyResults":
+        """Open the results of a study the caller may read but not run.
+
+        Use it for a study listed by :meth:`shared_studies`, or to read your own
+        study without a handle. The view reads the trial history, the best trial
+        and the importance, and draws the plots; it cannot ask or tell.
+
+        Args:
+            study_id (str): Identifier of the study.
+            direction (str): ``"minimize"`` or ``"maximize"``, as reported by
+                :meth:`shared_studies`.
+
+        Returns:
+            StudyResults: The read-only view.
+        """
+        from intelloptim.client.results import StudyResults
+
+        return StudyResults(client=self, study_id=study_id, direction=direction)
+
+    # ------------------------------------------------------------------
+    # server version
+    # ------------------------------------------------------------------
+
+    def server_version(self) -> Optional[VersionResponse]:
+        """Return the versions the server runs, fetching them once.
+
+        The answer is cached on the client. A server that predates the version
+        route answers ``404``; that is reported as ``None``, not as an error.
+
+        Returns:
+            Optional[VersionResponse]: The version of the SDK installed on the
+            server, of the wire protocol and of the server itself, or ``None``
+            if the server does not report them.
+
+        Raises:
+            IntelloptimAPIError: For any error response other than ``404``,
+                such as an invalid token.
+        """
+        if self._version_checked:
+            return self._server_version
+        try:
+            response = self._get("/version")
+        except StudyNotFoundError:
+            _log.debug("The server has no /version route; skipping the check.")
+            self._server_version = None
+        else:
+            self._server_version = VersionResponse.model_validate(response.json())
+        self._version_checked = True
+        return self._server_version
+
+    def _check_compatibility(self) -> None:
+        """Compare the server's versions with this SDK's.
+
+        The message of the error, of the warning for a server on an older SDK
+        and of the info record for a server on a newer one names the release of
+        ``intelloptim`` the server runs and, for a release, the ``pip`` command
+        that installs a matching SDK.
+
+        Raises:
+            IncompatibleServerError: If the wire protocol versions differ.
+        """
+        server = self.server_version()
+        if server is None:
+            return
+        command = _install_command(server.sdk_version)
+        if server.api_version != API_VERSION:
+            raise IncompatibleServerError(
+                f"The server speaks protocol {server.api_version!r} but this "
+                f"SDK speaks {API_VERSION!r}. "
+                + self._alignment_advice(
+                    server.api_version, server.sdk_version, command
+                )
+            )
+        server_minor, local_minor = _minor(server.sdk_version), _minor(__version__)
+        suffix = f" To match the server, run: {command}" if command else ""
+        if server_minor < local_minor:
+            _log.warning(
+                f"The server runs intelloptim {server.sdk_version}, older than "
+                f"this SDK ({__version__}). Samplers added since then may be "
+                f"unavailable on the server.{suffix}"
+            )
+        elif server_minor > local_minor:
+            _log.info(
+                f"The server runs intelloptim {server.sdk_version}, newer than "
+                f"this SDK ({__version__}). Features added since then are not "
+                f"available in this SDK.{suffix}"
+            )
+
+    @staticmethod
+    def _alignment_advice(
+        server_api: str, server_sdk: str, command: Optional[str]
+    ) -> str:
+        """Say how to bring the SDK and the server onto the same protocol.
+
+        Args:
+            server_api (str): Protocol version the server speaks.
+            server_sdk (str): Version of ``intelloptim`` the server runs.
+            command (Optional[str]): The ``pip`` command for that version, if any.
+
+        Returns:
+            str: One or two sentences for an error message.
+        """
+        install = f" (run: {command})" if command else ""
+        match = f"the release the server runs, intelloptim {server_sdk}{install}"
+        server_number = _api_number(server_api)
+        local_number = _api_number(API_VERSION)
+        if server_number is not None and local_number is not None:
+            if server_number > local_number:
+                return f"The server is newer: install {match}."
+            return (
+                f"The server is older than this SDK: ask its administrator to "
+                f"upgrade it, or install {match}."
+            )
+        return f"Install {match}."
 
     # ------------------------------------------------------------------
     # identity / quota (internal)
@@ -266,7 +449,10 @@ class Client:
 
     def _headers(self) -> Dict[str, str]:
         """Return the headers that authenticate a request."""
-        return {"Authorization": f"Bearer {self._token}"}
+        return {
+            "Authorization": f"Bearer {self._token}",
+            "X-Intelloptim-Client-Version": __version__,
+        }
 
     def _post_json(self, path: str, body: Dict[str, Any]) -> httpx.Response:
         """POST *body* as JSON to *path* and return the successful response.
@@ -279,14 +465,21 @@ class Client:
         self._raise_for_status(response, path=path)
         return response
 
-    def _get(self, path: str) -> httpx.Response:
+    def _get(
+        self, path: str, params: Optional[Dict[str, Any]] = None
+    ) -> httpx.Response:
         """GET *path* and return the successful response.
+
+        Args:
+            path (str): Path of the request.
+            params (Optional[Dict[str, Any]]): Query parameters. Defaults to
+                ``None``.
 
         Raises:
             IntelloptimError: The typed error for an error response; see
                 :meth:`_raise_for_status`.
         """
-        response = self._http.get(path, headers=self._headers())
+        response = self._http.get(path, params=params, headers=self._headers())
         self._raise_for_status(response, path=path)
         return response
 
@@ -304,15 +497,22 @@ class Client:
         return response.text or None
 
     @staticmethod
-    def _detail_code(response: httpx.Response) -> Optional[str]:
-        """Return the machine-readable ``code`` of an error response, if any."""
+    def _detail_code(response: httpx.Response) -> Optional[ErrorCode]:
+        """Return the machine-readable ``code`` of an error response, if any.
+
+        A code this SDK does not know, for example one added by a newer server,
+        is reported as ``None``.
+        """
         try:
             body = response.json()
         except Exception:  # pragma: no cover - non-JSON error body
             return None
         if isinstance(body, dict) and isinstance(body.get("detail"), dict):
-            code = body["detail"].get("code")
-            return code if isinstance(code, str) else None
+            raw = body["detail"].get("code")
+            try:
+                return ErrorCode(raw)
+            except ValueError:
+                return None
         return None
 
     def _raise_for_status(self, response: httpx.Response, *, path: str) -> None:
@@ -321,7 +521,7 @@ class Client:
         Does nothing for a successful response. Otherwise the status code
         selects the error: ``404`` is a trial error for a ``/tell`` request
         (its path contains ``/trials/``) and a study error otherwise, ``409``,
-        ``410``, ``503``, a ``403`` that reports the active-study cap and
+        ``410``, ``413``, ``503``, a ``403`` that reports the active-study cap and
         prune-specific ``429`` responses map to dedicated errors, and anything else becomes
         :class:`~intelloptim.client.errors.IntelloptimAPIError`. See
         :mod:`intelloptim.client.errors` for the full mapping.
@@ -347,30 +547,45 @@ class Client:
         except ValueError:
             retry_after = None
 
-        if code == 404:
+        if code == HTTPStatus.NOT_FOUND:
             # ``/tell`` endpoint is the only place 404 means "trial",
             # everything else means "study".
             if "/trials/" in path:
                 raise TrialNotFoundError(detail or "trial not found")
             raise StudyNotFoundError(detail or "study not found")
-        if code == 409:
+        if code == HTTPStatus.CONFLICT:
             raise ConfigDigestMismatchError(
                 detail or "config_digest does not match stored study"
             )
-        if code == 403 and self._detail_code(response) == "study_limit_exceeded":
+        if (
+            code == HTTPStatus.FORBIDDEN
+            and self._detail_code(response) == ErrorCode.STUDY_LIMIT_EXCEEDED
+        ):
             raise StudyLimitExceededError(
                 "Active study limit reached. Delete an existing study to free a "
                 "slot, or contact your admin to upgrade your role."
             )
-        if code == 410:
+        if code == HTTPStatus.REQUEST_ENTITY_TOO_LARGE:
+            raise TrialHistoryTooLargeError(
+                detail or "the trial history is too large to read at once"
+            )
+        if code == HTTPStatus.GONE:
             raise StudyStoppedError(detail or "study is stopped")
-        if code == 503:
+        if code == HTTPStatus.SERVICE_UNAVAILABLE:
             raise StudyRebuildingError(
                 detail or "study is rebuilding", retry_after_seconds=retry_after
             )
-        if code == 429 and path.endswith("/should_prune"):
+        if code == HTTPStatus.TOO_MANY_REQUESTS and path.endswith("/should_prune"):
             raise PruneRateLimitError(
                 detail or "should_prune rate limit exceeded",
+                retry_after_seconds=retry_after,
+            )
+
+        if code == HTTPStatus.TOO_MANY_REQUESTS and (
+            path.endswith("/trials") or path.endswith("/importance")
+        ):
+            raise ResultsRateLimitError(
+                detail or "results rate limit exceeded",
                 retry_after_seconds=retry_after,
             )
 

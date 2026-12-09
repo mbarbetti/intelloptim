@@ -27,7 +27,7 @@ from intelloptim.core.samplers.quantum import SimQuantumGausSamplerSpec
 
 
 def test_api_version_constant() -> None:
-    assert API_VERSION == "v1"
+    assert API_VERSION == "v2"
 
 
 def test_resolve_request_round_trip() -> None:
@@ -210,3 +210,32 @@ class TestTrialState:
         assert intopt.client.TrialState is TrialState
         assert "TrialState" in intopt.client.__all__
         assert "TrialState" not in intopt.__all__
+
+
+def test_trial_record_rejects_unknown_fields_and_keeps_latest_value() -> None:
+    from intelloptim._internal.schemas import TrialRecord, TrialState
+
+    rec = TrialRecord(
+        number=0, trial_id="0", state=TrialState.COMPLETE, value=1.0, params={}
+    )
+    assert rec.worker is None and rec.site is None
+    assert "intermediate_values" not in TrialRecord.model_fields
+    with pytest.raises(ValueError):
+        TrialRecord.model_validate(
+            {"number": 0, "trial_id": "0", "state": "complete", "params": {}, "x": 1}
+        )
+
+
+def test_version_response_names_each_component() -> None:
+    from intelloptim._internal.schemas import VersionResponse
+
+    v = VersionResponse(sdk_version="0.2.0", api_version="v2", server_version="0.1.0")
+    assert (v.sdk_version, v.api_version, v.server_version) == ("0.2.0", "v2", "0.1.0")
+
+
+def test_error_code_values_are_the_wire_strings() -> None:
+    from intelloptim._internal.schemas import ErrorCode
+
+    assert ErrorCode.STUDY_LIMIT_EXCEEDED.value == "study_limit_exceeded"
+    assert ErrorCode.QUOTA_EXCEEDED.value == "quota_exceeded"
+    assert ErrorCode("quota_exceeded") is ErrorCode.QUOTA_EXCEEDED

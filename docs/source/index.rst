@@ -118,6 +118,8 @@ separately; this documentation covers what you need to use one.
 
    guides/optuna-and-intelloptim
    guides/ask-tell-enqueue
+   guides/results
+   guides/plotting
    guides/sampling
    guides/pruning
    guides/authentication

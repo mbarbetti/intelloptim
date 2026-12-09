@@ -9,27 +9,54 @@ version is below 1.0, minor releases may contain breaking changes.
 
 ### Added
 
+- Reading results: `StudyHandle.trials`, `iter_trials`, `to_records` and
+  `importance`, and the read-only `StudyResults` view (also the base of
+  `StudyHandle`), reached for studies shared with you through
+  `Client.shared_studies` and `Client.study_results`. Records carry the latest
+  value of each trial only.
+- `Client.server_version`, and a protocol check in `create_study` that raises
+  `IncompatibleServerError` on a different `API_VERSION`. The error, and the
+  warning for a server on an older release, say which `pip install` aligns the
+  SDK with the server; a server on a newer release gets an info record.
+- Plots of a study (`plot_history`, `plot_importance`, `plot_scatter`,
+  `plot_distribution`) behind the new `plot` extra, and `intelloptim.analysis`
+  with the calculations behind them. The plots take `color`, `cmap`, `size` and
+  `bins`, and `plot_distribution` and `analysis.robust_bins` take the
+  `quantile_range` of the robust bin strategy (default `(0.2, 0.8)`, as in the
+  dashboard).
+- A plotting guide in the documentation, with the figures of every plot and how
+  to personalize them (`scripts/generate_plot_images.py` rebuilds the images).
+- Errors `ResultsRateLimitError` and `TrialHistoryTooLargeError`.
+- `ErrorCode`, the enum of the machine-readable codes an error response can
+  carry (`study_limit_exceeded`, `quota_exceeded`). The client ignores a code it
+  does not know.
+- `AuditEvent` and `AuditOutcome`, enums of the audit event names and outcomes,
+  accepted by `audit.emit`.
+- Wire models `TrialRecord`, `ImportanceResponse`, `VersionResponse` and
+  `SharedStudySummary`.
 - Audit events for study sharing: `study.share.added`, `study.share.removed`,
   `study.share.group` and `study.share.refused`. `study.access_denied` now also
   reports the actions `results`, `contribute` and `manage`.
 
 ### Changed
 
+- `API_VERSION` is now `v2`: a client and a server must run releases that
+  speak the same protocol. Requests carry `X-Intelloptim-Client-Version`.
 - Describe intelloptim consistently as server-orchestrated, data-driven
   optimization with classical and quantum samplers.
 
 ### Fixed
 
+- `Client.create_study` no longer refuses to join a study that already exists when
+  the caller is at the active-study cap: the server now decides, and only a study
+  it would have to create is refused. `StudyLimitExceededError` is raised from the
+  server's `403` answer instead of from a check made before the request.
 - Map rate-limited ``should_prune`` responses to ``PruneRateLimitError`` and
   surface the server's ``Retry-After`` delay to SDK callers.
 - Audit records for token events (`token.issued`, `token.revoked`,
   `token.deleted`) lost their token prefix and name to log redaction, because
   the field names contained `token`. The fields are now `key_prefix` and
   `key_name`.
-- `Client.create_study` no longer refuses to join a study that already exists when
-  the caller is at the active-study cap: the server now decides, and only a study
-  it would have to create is refused. `StudyLimitExceededError` is raised from the
-  server's `403` answer instead of from a check made before the request.
 
 ## [0.1.1] - 2026-11-02
 
