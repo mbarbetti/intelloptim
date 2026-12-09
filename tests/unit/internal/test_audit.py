@@ -10,19 +10,25 @@ from typing import Iterator
 import pytest
 
 from intelloptim._internal.audit import (
+    AuditEvent,
+    AuditOutcome,
     emit,
     get_audit_logger,
     login_failure,
     login_success,
+    logout,
     quota_exhausted,
     study_access_denied,
     study_created,
     study_group_sharing_changed,
+    study_rebuild_finished,
+    study_rebuild_started,
     study_share_added,
     study_share_refused,
     study_share_removed,
     study_stopped,
     token_authentication_failure,
+    token_deleted,
     token_issued,
     token_revoked,
     trial_enqueued,
@@ -194,3 +200,63 @@ def test_study_share_refused_is_a_warning(captured) -> None:
     assert r["outcome"] == "failure"
     assert r["level"] == "WARNING"
     assert r["reason"] == "limit-reached"
+
+
+def test_emit_accepts_an_enum_member_and_logs_its_plain_value(captured) -> None:
+    emit(AuditEvent.LOGIN_SUCCESS, outcome="success", actor="u-1")
+    [r] = _records(captured)
+    assert r["event"] == "login.success"
+    assert type(r["event"]) is str
+    assert "AuditEvent" not in captured.getvalue()
+
+
+def test_emit_still_accepts_a_plain_string(captured) -> None:
+    emit("custom.event", outcome="success")
+    [r] = _records(captured)
+    assert r["event"] == "custom.event"
+
+
+def test_audit_event_values_are_unique_and_stable() -> None:
+    values = [e.value for e in AuditEvent]
+    assert len(values) == len(set(values)) == 19
+    assert AuditEvent("study.share.group") is AuditEvent.STUDY_SHARE_GROUP
+    assert AuditEvent.SESSION_REVOKED == "session.revoked"
+
+
+def test_every_helper_emits_a_member_of_the_enum(captured) -> None:
+    login_success(user_id="u", email="a@b.c")
+    login_failure(email="a@b.c", reason="r")
+    logout(user_id="u")
+    token_issued(user_id="u", token_prefix="p", name="n")
+    token_revoked(user_id="u", token_prefix="p")
+    token_deleted(user_id="u", token_prefix="p")
+    token_authentication_failure(prefix="p", reason="r")
+    study_created(study_id="s", user_id="u", name="n")
+    study_stopped(study_id="s", user_id="u")
+    study_access_denied(study_id="s", user_id="u", action="read")
+    study_share_added(study_id="s", user_id="u", grantee="a@b.c")
+    study_share_removed(study_id="s", user_id="u", grantee="a@b.c")
+    study_group_sharing_changed(study_id="s", user_id="u", enabled=True)
+    study_share_refused(study_id="s", user_id="u", reason="r")
+    study_rebuild_started(study_id="s")
+    study_rebuild_finished(study_id="s")
+    trial_enqueued(study_id="s", user_id="u", trial_number=0)
+    quota_exhausted(user_id="u", calls_per_month=1)
+    emitted = {r["event"] for r in _records(captured)}
+    # ``session.revoked`` has no helper: the server emits it directly.
+    assert emitted == {e.value for e in AuditEvent} - {"session.revoked"}
+
+
+def test_emit_accepts_an_outcome_member_and_logs_its_plain_value(captured) -> None:
+    emit(AuditEvent.LOGOUT, outcome=AuditOutcome.FAILURE)
+    emit("custom.event", outcome="success")
+    failure, success = _records(captured)
+    assert failure["outcome"] == "failure" and type(failure["outcome"]) is str
+    assert success["outcome"] == "success"
+
+
+def test_failure_helpers_report_the_failure_outcome(captured) -> None:
+    login_failure(email="a@b.c", reason="r")
+    quota_exhausted(user_id="u", calls_per_month=1)
+    study_share_refused(study_id="s", user_id="u", reason="r")
+    assert {r["outcome"] for r in _records(captured)} == {AuditOutcome.FAILURE.value}
