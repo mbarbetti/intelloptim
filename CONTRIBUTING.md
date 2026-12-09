@@ -91,6 +91,10 @@ scripts/release.sh 0.1.0rc1     # pre-release: published to TestPyPI
 scripts/release.sh 0.1.0        # release: published to PyPI after approval
 ```
 
+A pre-release takes its notes from `## [Unreleased]` in `CHANGELOG.md`, or from
+`## [X.Y.Z]` if the entries have already moved there; a final release needs its
+own `## [X.Y.Z]` section.
+
 The script runs the checks locally, asks for confirmation, then pushes the tag
 `vX.Y.Z`. The release workflow builds the distributions, publishes them with
 PyPI Trusted Publishing and creates the GitHub release from the changelog.
