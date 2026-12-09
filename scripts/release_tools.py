@@ -55,11 +55,24 @@ def is_prerelease(tag: str) -> bool:
     return parse_tag(tag).is_prerelease
 
 
+def _section_body(text: str, name: str) -> Optional[str]:
+    """Return the body of the ``## [name]`` section, or ``None`` if it is absent."""
+    heading = re.compile(rf"^## \[{re.escape(name)}\](?: .*)?$", re.MULTILINE)
+    match = heading.search(text)
+    if match is None:
+        return None
+    rest = text[match.end() :]
+    following = re.search(r"^## \[|^\[[^\]]+\]: ", rest, re.MULTILINE)
+    return (rest[: following.start()] if following else rest).strip()
+
+
 def changelog_section(text: str, tag: str) -> str:
     """Return the changelog entry that describes the release *tag*.
 
-    A final release uses its own ``## [X.Y.Z]`` section. A pre-release has no
-    section of its own and uses ``## [Unreleased]``.
+    A final release uses its own ``## [X.Y.Z]`` section. A pre-release uses
+    ``## [Unreleased]``; once the entries have moved under ``## [X.Y.Z]``,
+    which is also what a pre-release of that version describes, it uses that
+    section instead.
 
     Args:
         text (str): Content of ``CHANGELOG.md``.
@@ -69,20 +82,21 @@ def changelog_section(text: str, tag: str) -> str:
         str: The body of the section, stripped.
 
     Raises:
-        ValueError: If the section is missing or empty.
+        ValueError: If no suitable section exists, or it is empty.
     """
     version = parse_tag(tag)
-    name = "Unreleased" if version.is_prerelease else str(version)
-    heading = re.compile(rf"^## \[{re.escape(name)}\](?: .*)?$", re.MULTILINE)
-    match = heading.search(text)
-    if match is None:
-        raise ValueError(f"CHANGELOG.md has no '## [{name}]' section")
-    rest = text[match.end() :]
-    following = re.search(r"^## \[|^\[[^\]]+\]: ", rest, re.MULTILINE)
-    body = (rest[: following.start()] if following else rest).strip()
-    if not body:
-        raise ValueError(f"the '## [{name}]' section of CHANGELOG.md is empty")
-    return body
+    if not version.is_prerelease:
+        names = [str(version)]
+    else:
+        names = ["Unreleased", version.base_version]
+    bodies = {name: _section_body(text, name) for name in names}
+    for name in names:
+        if bodies[name]:
+            return str(bodies[name])
+    listed = " or ".join(f"'## [{name}]'" for name in names)
+    if all(body is None for body in bodies.values()):
+        raise ValueError(f"CHANGELOG.md has no {listed} section")
+    raise ValueError(f"the {listed} section of CHANGELOG.md is empty")
 
 
 def check_dist(directory: str, tag: str) -> None:

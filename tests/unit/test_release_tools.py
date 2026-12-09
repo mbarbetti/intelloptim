@@ -76,9 +76,34 @@ class TestChangelogSection:
             rt.changelog_section(_CHANGELOG, "v0.9.0")
 
     def test_empty_section(self) -> None:
+        text = "## [Unreleased]\n\n## [0.1.0] - 2026-01-01\n\n## [0.0.9]\n\nText.\n"
+        with pytest.raises(ValueError, match="empty"):
+            rt.changelog_section(text, "v0.1.0")
+        with pytest.raises(ValueError, match=r"\[Unreleased\].*\[0.1.0\].*empty"):
+            rt.changelog_section(text, "v0.1.0rc1")
+
+    def test_prerelease_falls_back_to_the_section_of_its_version(self) -> None:
+        text = "## [Unreleased]\n\n## [0.1.0] - 2026-01-01\n\nText.\n"
+        assert rt.changelog_section(text, "v0.1.0rc1") == "Text."
+        assert rt.changelog_section(text, "v0.1.0a2") == "Text."
+        assert rt.changelog_section(text, "v0.1.0b1") == "Text."
+
+    def test_prerelease_falls_back_without_an_unreleased_heading(self) -> None:
+        text = "## [0.1.0] - 2026-01-01\n\nText.\n"
+        assert rt.changelog_section(text, "v0.1.0rc1") == "Text."
+
+    def test_unreleased_wins_over_the_section_of_the_version(self) -> None:
+        text = "## [Unreleased]\n\nNew.\n\n## [0.1.0] - 2026-01-01\n\nOld.\n"
+        assert rt.changelog_section(text, "v0.1.0rc1") == "New."
+
+    def test_prerelease_does_not_borrow_the_section_of_another_version(self) -> None:
         text = "## [Unreleased]\n\n## [0.1.0] - 2026-01-01\n\nText.\n"
         with pytest.raises(ValueError, match="empty"):
-            rt.changelog_section(text, "v0.1.0rc1")
+            rt.changelog_section(text, "v0.2.0rc1")
+
+    def test_prerelease_without_any_section(self) -> None:
+        with pytest.raises(ValueError, match=r"no .*\[Unreleased\].*\[0.9.0\]"):
+            rt.changelog_section("## [0.1.0] - x\n\nText.\n", "v0.9.0rc1")
 
     def test_version_is_matched_exactly(self) -> None:
         text = "## [0.1.0] - x\n\nOnly this.\n"
