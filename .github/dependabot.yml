@@ -17,5 +17,8 @@ updates:
     groups:
       python-dependencies:
         patterns: ["*"]
+    # Raise a lower bound in pyproject.toml only when the new release would
+    # otherwise be rejected, so users keep the widest compatible range.
+    versioning-strategy: increase-if-necessary
     commit-message:
       prefix: "build"

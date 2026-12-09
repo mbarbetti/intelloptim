@@ -123,7 +123,7 @@ jobs:
       - name: CHANGELOG.md must change unless the PR is labelled skip-changelog
         if: >-
           !contains(github.event.pull_request.labels.*.name, 'skip-changelog')
-          && github.actor != 'dependabot[bot]'
+          && github.event.pull_request.user.login != 'dependabot[bot]'
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
