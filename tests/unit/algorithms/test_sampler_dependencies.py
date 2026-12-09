@@ -59,10 +59,19 @@ def test_qmc_without_scipy_points_to_the_qmc_extra() -> None:
         resolve_sampler(QMCSamplerSpec())
 
 
-def test_installed_dependencies_resolve_normally() -> None:
-    with patch(_FIND_SPEC, _installed("torch", "scipy")):
-        assert resolve_sampler(GPSamplerSpec()) is not None
+def test_installed_qmc_dependencies_resolve_normally() -> None:
+    with patch(_FIND_SPEC, _installed("scipy")):
         assert resolve_sampler(QMCSamplerSpec()) is not None
+
+
+def test_installed_gp_dependencies_resolve_normally() -> None:
+    with patch(_FIND_SPEC, _installed("torch", "scipy")):
+        try:
+            assert resolve_sampler(GPSamplerSpec()) is not None
+        except ModuleNotFoundError as exc:
+            if exc.name != "torch":
+                raise
+            pytest.skip("this Optuna imports torch when it builds the sampler")
 
 
 def _hardware(provider: dict) -> QuantumGausSamplerSpec:

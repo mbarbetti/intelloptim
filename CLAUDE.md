@@ -169,6 +169,7 @@ ruff check src/ tests/
 black --check src/ tests/
 mypy src/intelloptim/
 nox                             # the same checks, across Python versions
+nox -s lowest                   # tests with every runtime dependency at its lower bound
 ```
 
 ## Development notes

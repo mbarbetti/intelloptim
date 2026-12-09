@@ -293,7 +293,10 @@ class TestContinuousHelpers:
         low, high = np.array([2.0]), np.array([5.0])
         grid = np.linspace(2.0, 5.0, 200001)[1:-1, None]
         density = np.exp(log_prob_x(dist, grid, low, high))
-        assert np.trapezoid(density, grid[:, 0]) == pytest.approx(1.0, abs=1e-4)
+        x = grid[:, 0]
+        # np.trapezoid exists only from NumPy 2.0, and np.trapz is gone in recent ones.
+        integral = float(np.sum((density[1:] + density[:-1]) * np.diff(x)) / 2.0)
+        assert integral == pytest.approx(1.0, abs=1e-4)
 
     def test_transform_round_trip_and_marginal(self) -> None:
         u = np.array([[-3.0, 0.5], [2.0, -1.0]])

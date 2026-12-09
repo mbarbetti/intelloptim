@@ -40,6 +40,12 @@ version is below 1.0, minor releases may contain breaking changes.
 
 ### Changed
 
+- The minimum versions of the dependencies are tested: CI runs the suite with every
+  runtime dependency at its lower bound (`nox -s lowest`). The bounds are now
+  `numpy>=2.0`, `optuna>=5.0`, `qiskit>=2.0` and `scipy>=1.13` (the first release
+  that supports NumPy 2), `torch>=2.3` and `qiskit-ibm-runtime>=0.45`; the new
+  `plot` extra needs `matplotlib>=3.9`. The bounds of `torch` and
+  `qiskit-ibm-runtime` are derived, not run in CI.
 - `API_VERSION` is now `v2`: a client and a server must run releases that
   speak the same protocol. Requests carry `X-Intelloptim-Client-Version`.
 - Describe intelloptim consistently as server-orchestrated, data-driven

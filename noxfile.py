@@ -6,6 +6,7 @@ overrides the backend with ``--default-venv-backend virtualenv``.
     nox                    lint, typecheck, tests on the default Python, build
     nox -s tests           tests on every supported Python
     nox -s tests-3.14      tests on one Python
+    nox -s lowest          tests with every runtime dependency at its lower bound
     nox -s build           build the sdist and wheel, check them, smoke-install
     nox -s docs            build the Sphinx documentation with warnings as errors
 """
@@ -19,6 +20,12 @@ import nox
 
 PYTHONS = ["3.11", "3.12", "3.13", "3.14", "3.15"]
 DEFAULT_PYTHON = "3.12"
+MIN_PYTHON = PYTHONS[0]
+
+# Extras whose lower bounds the ``lowest`` session proves. ``gp`` (torch) and
+# ``quantum-ibm`` (hardware access) are too large or cannot run in automation;
+# their bounds are derived from the other bounds and documented in pyproject.toml.
+LOWEST_EXTRAS = "plot,quantum,qmc"
 
 # New interpreters (3.14, 3.15) reach conda-forge first; the default channels
 # may not have them yet. The variable is only a default: set your own to override.
@@ -60,6 +67,39 @@ def tests(session: nox.Session) -> None:
         "--cov",
         "--cov-report=term",
         "--cov-report=xml",
+        *session.posargs,
+        env={
+            "INTELLOPTIM_ALLOW_QUANTUM_HARDWARE": "",
+            "INTELLOPTIM_RUN_HARDWARE_TESTS": "",
+        },
+    )
+
+
+@nox.session(python=MIN_PYTHON)
+def lowest(session: nox.Session) -> None:
+    """Tests with each runtime dependency pinned to its lower bound.
+
+    ``scripts/min_constraints.py`` turns every ``>=`` of the base install and of
+    ``LOWEST_EXTRAS`` into ``==``; transitive dependencies stay at their latest
+    versions. A failure means a lower bound in ``pyproject.toml`` is too low.
+    """
+    session.install("packaging")
+    constraints = os.path.join(session.create_tmp(), "constraints-min.txt")
+    session.run(
+        "python",
+        "scripts/min_constraints.py",
+        "--extras",
+        LOWEST_EXTRAS,
+        "--output",
+        constraints,
+    )
+    session.install("-e", ".[dev,qmc]", "-c", constraints)
+    session.run(
+        "pytest",
+        "tests",
+        "-q",
+        "-m",
+        "not hardware",
         *session.posargs,
         env={
             "INTELLOPTIM_ALLOW_QUANTUM_HARDWARE": "",
