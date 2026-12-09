@@ -55,6 +55,9 @@ frontend/coverage/
 .env.local
 *.pid
 
+# Images rendered by tests/unit/client/test_plot_gallery.py
+tests/unit/client/plot_output/
+
 # Logs
 *.log
 logs/

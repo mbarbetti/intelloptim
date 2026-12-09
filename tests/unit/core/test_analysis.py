@@ -9,6 +9,7 @@ import pytest
 
 from intelloptim._internal.schemas import TrialRecord, TrialState
 from intelloptim.analysis import (
+    ROBUST_QUANTILES,
     completed_values,
     improvement_indices,
     quantile,
@@ -114,3 +115,27 @@ def test_summary_of_an_empty_history() -> None:
     out = summarize([], "maximize")
     assert out["n_complete"] == 0
     assert out["failure_rate"] is None and out["best"] is None
+
+
+def test_robust_bins_default_quantiles_are_the_dashboard_ones() -> None:
+    values = [float(i * i % 97) for i in range(120)]
+    assert ROBUST_QUANTILES == (0.2, 0.8)
+    assert robust_bins(values) == robust_bins(values, (0.2, 0.8))
+
+
+def test_robust_bins_quantile_range_sets_the_bin_width() -> None:
+    values = [float(i) for i in range(200)]
+    narrow = robust_bins(values, (0.4, 0.6))
+    default = robust_bins(values)
+    wide = robust_bins(values, (0.05, 0.95))
+    assert narrow is not None and default is not None and wide is not None
+    assert narrow["size"] < default["size"] < wide["size"]
+    assert narrow["start"] == default["start"] == wide["start"] == 0.0
+
+
+@pytest.mark.parametrize(
+    "bad", [(0.8, 0.2), (0.5, 0.5), (-0.1, 0.8), (0.2, 1.1)], ids=str
+)
+def test_robust_bins_reject_invalid_quantile_range(bad) -> None:
+    with pytest.raises(ValueError, match="quantile_range"):
+        robust_bins([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], bad)

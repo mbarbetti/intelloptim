@@ -21,6 +21,7 @@ from intelloptim._internal.schemas import (
     TrialRecord,
     TrialState,
 )
+from intelloptim.analysis import ROBUST_QUANTILES
 from intelloptim.client.trial import Trial
 
 if TYPE_CHECKING:
@@ -221,32 +222,54 @@ class StudyResults:
     # plots (need the ``plot`` extra)
     # ------------------------------------------------------------------
 
-    def plot_history(self, ax: Optional[Any] = None) -> Any:
-        """Plot the objective value of each trial and the running best.
+    def plot_history(
+        self,
+        ax: Optional[Any] = None,
+        *,
+        color: Optional[Any] = None,
+        size: Optional[float] = None,
+    ) -> Any:
+        """Plot the value of each completed trial, the running best and a rolling mean.
 
-        Needs the ``plot`` extra (``pip install "intelloptim[plot]"``).
+        Needs the ``plot`` extra: ``pip install "intelloptim[plot]"``.
 
         Args:
             ax (Optional[Any]): Matplotlib axes to draw on. Defaults to ``None``,
                 which creates a new figure.
+            color (Optional[Any]): Matplotlib colour of the running best and of
+                the improvement points. Defaults to ``None``, the dashboard's
+                highlight colour.
+            size (Optional[float]): Area of the trial markers, in points squared;
+                the improvement points are drawn about twice as large. Defaults
+                to ``None``, which uses the standard size.
 
         Returns:
             Any: The Matplotlib figure.
 
         Raises:
             ImportError: If Matplotlib is not installed.
+            ValueError: If *size* is not positive.
+            ResultsRateLimitError: If reads are too frequent.
+            StudyNotFoundError: If the study is not visible to the caller.
         """
         from intelloptim.client import plot
 
-        return plot.history(list(self.iter_trials()), self._direction, ax=ax)
+        return plot.history(
+            list(self.iter_trials()), self._direction, ax=ax, color=color, size=size
+        )
 
-    def plot_importance(self, ax: Optional[Any] = None) -> Any:
-        """Plot the parameter importance computed by the server.
+    def plot_importance(
+        self, ax: Optional[Any] = None, *, color: Optional[Any] = None
+    ) -> Any:
+        """Plot the parameter importance computed by the server as horizontal bars.
 
-        Needs the ``plot`` extra.
+        Needs the ``plot`` extra: ``pip install "intelloptim[plot]"``.
 
         Args:
-            ax (Optional[Any]): Matplotlib axes to draw on. Defaults to ``None``.
+            ax (Optional[Any]): Matplotlib axes to draw on. Defaults to ``None``,
+                which creates a new figure.
+            color (Optional[Any]): Matplotlib colour of the bars. Defaults to
+                ``None``, the dashboard's highlight colour.
 
         Returns:
             Any: The Matplotlib figure.
@@ -254,57 +277,119 @@ class StudyResults:
         Raises:
             ImportError: If Matplotlib is not installed.
             ValueError: If the importance is not available yet.
+            ResultsRateLimitError: If reads are too frequent.
+            StudyNotFoundError: If the study is not visible to the caller.
         """
         from intelloptim.client import plot
 
-        return plot.importance(self.importance(), ax=ax)
+        return plot.importance(self.importance(), ax=ax, color=color)
 
     def plot_scatter(
-        self, x: str, y: Optional[str] = None, ax: Optional[Any] = None
+        self,
+        x: str,
+        y: Optional[str] = None,
+        ax: Optional[Any] = None,
+        *,
+        cmap: Optional[Any] = None,
+        size: Optional[float] = None,
     ) -> Any:
         """Plot a parameter against another parameter or against the objective.
 
-        Needs the ``plot`` extra.
+        Against the objective the colour is the trial number; against another
+        parameter it is the objective value, with the scale reversed when
+        minimizing so that the best trials are always at the same end of the scale.
+
+        Needs the ``plot`` extra: ``pip install "intelloptim[plot]"``.
 
         Args:
             x (str): Name of the parameter on the horizontal axis.
             y (Optional[str]): Name of the parameter on the vertical axis.
                 Defaults to ``None``, which plots the objective value.
-            ax (Optional[Any]): Matplotlib axes to draw on. Defaults to ``None``.
+            ax (Optional[Any]): Matplotlib axes to draw on. Defaults to ``None``,
+                which creates a new figure.
+            cmap (Optional[Any]): Matplotlib colormap, as a name or an object,
+                used as given. Defaults to ``None``, which uses ``"viridis"``
+                (reversed when minimizing the objective value). With another
+                map, pass its reversed form, for example ``"plasma_r"``, to keep
+                the best trials at the same end of the scale when minimizing.
+            size (Optional[float]): Area of the markers, in points squared.
+                Defaults to ``None``, which uses the standard size.
 
         Returns:
             Any: The Matplotlib figure.
 
         Raises:
             ImportError: If Matplotlib is not installed.
-            ValueError: If a name is not a parameter of the study.
+            ValueError: If a name is not a parameter of the study, or if *size*
+                is not positive.
+            ResultsRateLimitError: If reads are too frequent.
+            StudyNotFoundError: If the study is not visible to the caller.
         """
         from intelloptim.client import plot
 
-        return plot.scatter(list(self.iter_trials()), self._direction, x, y, ax=ax)
+        return plot.scatter(
+            list(self.iter_trials()),
+            self._direction,
+            x,
+            y,
+            ax=ax,
+            cmap=cmap,
+            size=size,
+        )
 
     def plot_distribution(
-        self, name: Optional[str] = None, ax: Optional[Any] = None
+        self,
+        name: Optional[str] = None,
+        ax: Optional[Any] = None,
+        *,
+        bins: Optional[int] = None,
+        quantile_range: Tuple[float, float] = ROBUST_QUANTILES,
+        color: Optional[Any] = None,
     ) -> Any:
         """Plot the histogram of a parameter or of the objective value.
 
-        Needs the ``plot`` extra.
+        By default the bin width is set from the range between two quantiles of
+        the values, so that outliers do not stretch the bins. A parameter with
+        non-numeric choices is drawn as a bar chart of counts, and *bins* and
+        *quantile_range* do not apply to it.
+
+        Needs the ``plot`` extra: ``pip install "intelloptim[plot]"``.
 
         Args:
             name (Optional[str]): Name of the parameter. Defaults to ``None``,
                 which plots the objective value.
-            ax (Optional[Any]): Matplotlib axes to draw on. Defaults to ``None``.
+            ax (Optional[Any]): Matplotlib axes to draw on. Defaults to ``None``,
+                which creates a new figure.
+            bins (Optional[int]): Number of equal-width bins over the whole range
+                of the values. Defaults to ``None``, which uses the robust
+                strategy.
+            quantile_range (Tuple[float, float]): Lower and upper quantile of the
+                robust strategy. Defaults to ``(0.2, 0.8)``, the dashboard's
+                choice. Ignored when *bins* is given.
+            color (Optional[Any]): Matplotlib colour of the bars. Defaults to
+                ``None``, the dashboard's highlight colour.
 
         Returns:
             Any: The Matplotlib figure.
 
         Raises:
             ImportError: If Matplotlib is not installed.
-            ValueError: If *name* is not a parameter of the study.
+            ValueError: If *name* is not a parameter of the study, if *bins* is
+                not positive or if *quantile_range* is not two increasing
+                quantiles in ``[0, 1]``.
+            ResultsRateLimitError: If reads are too frequent.
+            StudyNotFoundError: If the study is not visible to the caller.
         """
         from intelloptim.client import plot
 
-        return plot.distribution(list(self.iter_trials()), name, ax=ax)
+        return plot.distribution(
+            list(self.iter_trials()),
+            name,
+            ax=ax,
+            bins=bins,
+            quantile_range=quantile_range,
+            color=color,
+        )
 
 
 __all__ = ["DEFAULT_PAGE_SIZE", "StudyResults"]

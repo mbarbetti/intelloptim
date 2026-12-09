@@ -21,7 +21,7 @@ Example::
 from __future__ import annotations
 
 import math
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from intelloptim._internal.schemas import TrialRecord, TrialState
 
@@ -30,6 +30,9 @@ ROLLING_WINDOW = 10
 
 MAX_TOTAL_BINS = 200
 """Upper bound on the number of bins :func:`robust_bins` proposes."""
+
+ROBUST_QUANTILES: Tuple[float, float] = (0.2, 0.8)
+"""Default quantile limits of :func:`robust_bins`, as in the dashboard."""
 
 
 def _check_direction(direction: str) -> bool:
@@ -156,31 +159,51 @@ def quantile(sorted_values: Sequence[float], q: float) -> float:
     )
 
 
-def robust_bins(values: Sequence[float]) -> Optional[Dict[str, float]]:
+def robust_bins(
+    values: Sequence[float],
+    quantile_range: Tuple[float, float] = ROBUST_QUANTILES,
+) -> Optional[Dict[str, float]]:
     """Propose histogram bins that are not stretched by outliers.
 
-    The bin width is set from the 20th to 80th percentile range, so a few
-    extreme values do not collapse the bulk into one bin, and the number of bins
-    is capped at :data:`MAX_TOTAL_BINS`.
+    The bin width is set from the range between two quantiles of the values
+    (the 20th to the 80th percentile by default), so a few extreme values do not
+    collapse the bulk into one bin, and the number of bins is capped at
+    :data:`MAX_TOTAL_BINS`. A wider *quantile_range* gives wider bins, and a
+    narrower one gives finer bins in the bulk of the data.
 
     Args:
         values (Sequence[float]): Values to bin.
+        quantile_range (Tuple[float, float]): Lower and upper quantile, each in
+            ``[0, 1]`` with the lower one smaller. Defaults to
+            :data:`ROBUST_QUANTILES`.
 
     Returns:
         Optional[Dict[str, float]]: ``{"start", "end", "size"}``, or ``None``
         when there are fewer than five values or they are all equal.
+
+    Raises:
+        ValueError: If *quantile_range* is not two increasing quantiles in
+            ``[0, 1]``.
     """
+    lower, upper = quantile_range
+    if not 0.0 <= lower < upper <= 1.0:
+        raise ValueError(
+            f"quantile_range must be two increasing values in [0, 1], got "
+            f"{quantile_range!r}"
+        )
     if len(values) < 5:
         return None
     ordered = sorted(values)
     lo, hi = ordered[0], ordered[-1]
     if lo == hi:
         return None
-    p20 = quantile(ordered, 0.2)
-    p80 = quantile(ordered, 0.8)
+    q_low = quantile(ordered, lower)
+    q_high = quantile(ordered, upper)
     target_middle = max(5, len(values) // 10)
     size = (
-        (p80 - p20) / target_middle if p80 > p20 else (hi - lo) / max(10, target_middle)
+        (q_high - q_low) / target_middle
+        if q_high > q_low
+        else (hi - lo) / max(10, target_middle)
     )
     if (hi - lo) / size > MAX_TOTAL_BINS:
         size = (hi - lo) / MAX_TOTAL_BINS
@@ -244,6 +267,7 @@ def summarize(
 
 __all__ = [
     "MAX_TOTAL_BINS",
+    "ROBUST_QUANTILES",
     "ROLLING_WINDOW",
     "completed_values",
     "improvement_indices",
