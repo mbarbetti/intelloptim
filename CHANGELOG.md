@@ -7,6 +7,13 @@ version is below 1.0, minor releases may contain breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- `Client.server_version` no longer fails when `/version` answers with something
+  that is not a version report, for example the dashboard page of a reverse proxy
+  that does not forward the route. It logs a warning and skips the version check,
+  so `create_study` goes on.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added

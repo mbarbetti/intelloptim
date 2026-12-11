@@ -311,7 +311,9 @@ class Client:
         """Return the versions the server runs, fetching them once.
 
         The answer is cached on the client. A server that predates the version
-        route answers ``404``; that is reported as ``None``, not as an error.
+        route answers ``404``; that is reported as ``None``, not as an error. So
+        is an answer that is not a version report, for example the page of a
+        reverse proxy that does not forward the route; a warning says so.
 
         Returns:
             Optional[VersionResponse]: The version of the SDK installed on the
@@ -330,7 +332,14 @@ class Client:
             _log.debug("The server has no /version route; skipping the check.")
             self._server_version = None
         else:
-            self._server_version = VersionResponse.model_validate(response.json())
+            try:
+                self._server_version = VersionResponse.model_validate(response.json())
+            except ValueError:
+                _log.warning(
+                    "The answer of /version is not a version report; is the route "
+                    "forwarded to the server? The version check is skipped."
+                )
+                self._server_version = None
         self._version_checked = True
         return self._server_version
 

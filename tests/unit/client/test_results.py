@@ -186,6 +186,58 @@ def test_server_without_a_version_route_is_unknown(client: Client) -> None:
     assert client.server_version() is None
 
 
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(
+            200, text="<html>dashboard</html>", headers={"content-type": "text/html"}
+        ),
+        httpx.Response(200, json={"unexpected": "shape"}),
+        httpx.Response(200, text=""),
+    ],
+    ids=["html-page", "wrong-json", "empty-body"],
+)
+def test_an_answer_that_is_not_a_version_report_is_unknown_and_warned(
+    client: Client,
+    server: Server,
+    log_records: pytest.LogCaptureFixture,
+    response: httpx.Response,
+) -> None:
+    server.routes["/version"] = lambda req: response
+    assert client.server_version() is None
+    assert "not a version report" in log_records.text
+    client.server_version()  # cached: asked once
+    assert sum(r.url.path == "/version" for r in server.requests) == 1
+
+
+def test_create_study_goes_on_when_the_version_answer_is_not_a_report(
+    client: Client, server: Server
+) -> None:
+    server.routes["/version"] = lambda req: httpx.Response(200, text="<html></html>")
+    server.routes["/studies/resolve"] = lambda req: httpx.Response(
+        200, json={"study_id": "abc", "existed": False, "n_trials": 0}
+    )
+    server.routes["/auth/me"] = lambda req: httpx.Response(
+        200,
+        json={
+            "id": "u1",
+            "email": "a@b.c",
+            "is_active": True,
+            "role_name": "unlimited",
+            "calls_remaining": None,
+            "active_studies": 0,
+            "max_active_studies": None,
+        },
+    )
+    study = client.create_study(
+        "n",
+        "minimize",
+        [intopt.params.Float("x", 0.0, 1.0)],
+        intopt.samplers.RandomSamplerSpec(),
+    )
+    assert study.id == "abc"
+
+
 def test_create_study_rejects_another_protocol_version(
     client: Client, server: Server
 ) -> None:
