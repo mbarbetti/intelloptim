@@ -29,6 +29,9 @@ HIGHLIGHT = "#7c40ec"
 MUTED = "#9aa2ac"
 """Colour of the individual trials."""
 
+MEAN_COLOR = "#000000"
+"""Colour of the rolling mean of :func:`history`; the grey of the trials would hide it."""
+
 HISTORY_MARKER_SIZE = 14.0
 """Default area, in points squared, of the trial markers of :func:`history`."""
 
@@ -132,7 +135,7 @@ def history(
             axes.plot(
                 [p[0] for p in pts],
                 [p[1] for p in pts],
-                color=MUTED,
+                color=MEAN_COLOR,
                 linewidth=1,
                 label="rolling mean",
             )
