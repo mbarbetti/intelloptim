@@ -7,6 +7,11 @@ version is below 1.0, minor releases may contain breaking changes.
 
 ## [Unreleased]
 
+### Changed
+
+- `plot_history` draws the rolling mean in black. It was the same grey as the trial
+  points, which made it hard to tell from them.
+
 ### Fixed
 
 - `Client.server_version` no longer fails when `/version` answers with something

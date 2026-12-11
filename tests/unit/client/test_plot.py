@@ -114,6 +114,17 @@ def test_history_defaults_are_unchanged() -> None:
     assert list(ax.collections[1].get_sizes()) == [30.0]
 
 
+def test_history_rolling_mean_is_black_and_not_the_colour_of_the_trials() -> None:
+    fig = plot.history(_trials(), "minimize")
+    lines = {line.get_label(): line for line in fig.axes[0].lines}
+    assert to_rgba(lines["rolling mean"].get_color()) == to_rgba("black")
+    assert plot.MEAN_COLOR != plot.MUTED
+    # a custom colour is for the best value only; the mean stays readable
+    custom = plot.history(_trials(), "minimize", color="red")
+    mean = {line.get_label(): line for line in custom.axes[0].lines}["rolling mean"]
+    assert to_rgba(mean.get_color()) == to_rgba("black")
+
+
 @pytest.mark.parametrize("size", [0, -3.0])
 def test_marker_size_must_be_positive(size: float) -> None:
     with pytest.raises(ValueError, match="size must be positive"):

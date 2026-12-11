@@ -43,7 +43,7 @@ Optimization history
 * Grey dots are the objective value of each completed trial.
 * The purple step line is the best value found so far, and a purple dot marks
   each trial that improved it.
-* The grey line is the mean of the last 10 completed trials. It starts at the
+* The black line is the mean of the last 10 completed trials. It starts at the
   tenth one, because a mean over fewer trials is too noisy to read.
 
 A curve that is still falling means the study has not converged. A long flat
