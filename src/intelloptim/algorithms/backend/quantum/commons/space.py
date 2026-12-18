@@ -105,7 +105,7 @@ class NumericDim:
             j = np.floor(np.exp(lo + s * (hi - lo)) - (self.low - 0.5))
         else:
             j = np.floor(s * self.n_bins)
-        return np.clip(j, 0, self.n_bins - 1).astype(int)
+        return np.asarray(np.clip(j, 0, self.n_bins - 1), dtype=int)
 
     def value_of_bin(self, j: int) -> Any:
         value = self.low + self.step * int(j)
