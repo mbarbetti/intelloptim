@@ -7,6 +7,8 @@ version is below 1.0, minor releases may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-18
+
 ### Added
 
 - `SASamplerSpec.n_perturbed`: how many parameters one simulated-annealing
@@ -25,7 +27,6 @@ version is below 1.0, minor releases may contain breaking changes.
   aligns them. The study id and the config digest of **every** SA study change,
   because the defaults of a spec are part of the hash; a study created before
   this release is a different study from the same spec created now.
-
 - `plot_history` draws the rolling mean in black. It was the same grey as the trial
   points, which made it hard to tell from them.
 
@@ -152,7 +153,8 @@ First public release.
   worker_id=...)`), derived from the SLURM environment.
 - Optional extras: `gp`, `qmc`, `quantum`, `quantum-ibm`, `samplers`.
 
-[Unreleased]: https://github.com/mbarbetti/intelloptim/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/mbarbetti/intelloptim/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/mbarbetti/intelloptim/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mbarbetti/intelloptim/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/mbarbetti/intelloptim/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/mbarbetti/intelloptim/releases/tag/v0.1.0
