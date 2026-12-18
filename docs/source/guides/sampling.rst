@@ -50,7 +50,9 @@ see :doc:`../api/samplers/optuna`.
   current accepted point, and worse points are accepted with a probability that
   shrinks as the temperature cools, moving the search from exploration to
   exploitation. Suited to cheap objectives where a local, stochastic search is
-  enough.
+  enough. By default every parameter is perturbed at each trial; set
+  ``n_perturbed`` to change only a few, which keeps the neighbourhood small when
+  the search space has many parameters.
 * ``OWGSamplerSpec``: objective-weighted Gaussian. It starts from a space-filling
   design and then samples from a Gaussian fitted to the completed trials, with
   better trials weighing more.

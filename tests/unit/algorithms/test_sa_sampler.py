@@ -356,3 +356,212 @@ class TestSpecAndResolver:
             SASamplerSpec(unknown=1)  # type: ignore[call-arg]
         with pytest.raises(ValidationError):
             spec.seed = 1  # type: ignore[misc]
+
+
+_MIXED_SPACE: Dict[str, distributions.BaseDistribution] = {
+    "a": distributions.IntDistribution(0, 9),
+    "b": distributions.FloatDistribution(-1.0, 1.0),
+    "c": distributions.CategoricalDistribution(["u", "v", "w"]),
+}
+
+
+def _mixed_objective(params: Dict[str, Any]) -> float:
+    return float(
+        (params["a"] - 4) ** 2 + params["b"] ** 2 + (0 if params["c"] == "v" else 1)
+    )
+
+
+def _int_study(n_params: int, n_warmup: int = 5) -> optuna.study.Study:
+    """Study whose current point is the best of ``n_warmup`` int trials."""
+    space = {f"p{i}": distributions.IntDistribution(0, 9) for i in range(n_params)}
+    study = optuna.create_study(direction="minimize")
+    rng = np.random.default_rng(0)
+    for index in range(n_warmup):
+        params = {name: int(rng.integers(0, 10)) for name in space}
+        study.add_trial(
+            create_trial(params=params, distributions=space, value=float(index))
+        )
+    return study
+
+
+def _proposals(
+    sampler: SASampler, study: optuna.study.Study, space: Dict[str, Any], n: int
+) -> List[Dict[str, Any]]:
+    study.sampler = sampler
+    return [dict(study.ask(fixed_distributions=space).params) for _ in range(n)]
+
+
+class TestNPerturbed:
+    def test_default_proposals_are_unchanged(self) -> None:
+        """``n_perturbed=None`` draws exactly what the sampler drew before it existed."""
+        sampler = SASampler(
+            seed=5, n_startup_trials=4, temperature=1.0, neighbor_range_factor=0.3
+        )
+        study = optuna.create_study(sampler=sampler, direction="minimize")
+        history = []
+        for _ in range(10):
+            trial = study.ask(fixed_distributions=_MIXED_SPACE)
+            history.append(dict(trial.params))
+            study.tell(trial, _mixed_objective(trial.params))
+        expected = [
+            {"a": 2, "b": 0.7573842377806931, "c": "v"},
+            {"a": 4, "b": 0.7146907771724812, "c": "w"},
+            {"a": 2, "b": 0.5004845543399852, "c": "w"},
+            {"a": 3, "b": 0.6696363617522715, "c": "v"},
+            {"a": 3, "b": 0.8545118628366418, "c": "v"},
+            {"a": 6, "b": 0.755392794455567, "c": "v"},
+        ]
+        for got, want in zip(history[4:], expected, strict=True):
+            assert got["a"] == want["a"] and got["c"] == want["c"]
+            assert got["b"] == pytest.approx(want["b"])
+
+    @pytest.mark.parametrize("k", [1, 2, 5])
+    def test_exactly_k_parameters_change(self, k: int) -> None:
+        study = _int_study(n_params=12)
+        best = min(completed_trials(study), key=lambda t: t.value).params
+        sampler = SASampler(
+            seed=1, n_startup_trials=5, neighbor_range_factor=0.05, n_perturbed=k
+        )
+        space = {name: distributions.IntDistribution(0, 9) for name in best}
+        for params in _proposals(sampler, study, space, 60):
+            assert sum(params[n] != best[n] for n in best) == k
+
+    def test_a_perturbed_integer_always_moves_within_its_reach(self) -> None:
+        """At a small factor the rounding rule would freeze integers; here they move."""
+        study = _int_study(n_params=6)
+        best = min(completed_trials(study), key=lambda t: t.value).params
+        sampler = SASampler(
+            seed=2, n_startup_trials=5, neighbor_range_factor=0.05, n_perturbed=1
+        )
+        space = {name: distributions.IntDistribution(0, 9) for name in best}
+        moved = set()
+        for params in _proposals(sampler, study, space, 80):
+            diffs = {n: params[n] - best[n] for n in best if params[n] != best[n]}
+            assert len(diffs) == 1
+            ((name, delta),) = diffs.items()
+            assert abs(delta) == 1
+            assert 0 <= params[name] <= 9
+            moved.add(name)
+        assert moved == set(best)
+
+    def test_the_reach_grows_with_the_factor(self) -> None:
+        study = _int_study(n_params=1)
+        best = min(completed_trials(study), key=lambda t: t.value).params
+        sampler = SASampler(
+            seed=3, n_startup_trials=5, neighbor_range_factor=0.4, n_perturbed=1
+        )
+        space = {"p0": distributions.IntDistribution(0, 9)}
+        deltas = {
+            abs(p["p0"] - best["p0"]) for p in _proposals(sampler, study, space, 200)
+        }
+        assert deltas <= {1, 2, 3, 4}
+        assert max(deltas) >= 3
+
+    def test_a_perturbed_categorical_always_switches(self) -> None:
+        space = {
+            f"s{i}": distributions.CategoricalDistribution([False, True])
+            for i in range(8)
+        }
+        study = optuna.create_study(direction="maximize")
+        for index in range(5):
+            study.add_trial(
+                create_trial(
+                    params={name: bool(index % 2) for name in space},
+                    distributions=space,
+                    value=float(index),
+                )
+            )
+        best = max(completed_trials(study), key=lambda t: t.value).params
+        sampler = SASampler(
+            seed=4, n_startup_trials=5, neighbor_range_factor=0.01, n_perturbed=3
+        )
+        for params in _proposals(sampler, study, space, 40):
+            assert sum(params[n] != best[n] for n in best) == 3
+
+    def test_a_perturbed_stepped_parameter_moves_by_a_step(self) -> None:
+        space: Dict[str, distributions.BaseDistribution] = {
+            "i": distributions.IntDistribution(0, 20, step=5),
+            "f": distributions.FloatDistribution(0.0, 1.0, step=0.25),
+        }
+        study = optuna.create_study(direction="minimize")
+        study.add_trial(
+            create_trial(params={"i": 10, "f": 0.5}, distributions=space, value=0.0)
+        )
+        sampler = SASampler(
+            seed=5, n_startup_trials=1, neighbor_range_factor=0.01, n_perturbed=1
+        )
+        for params in _proposals(sampler, study, space, 60):
+            changed = [n for n in space if params[n] != {"i": 10, "f": 0.5}[n]]
+            assert len(changed) == 1
+            if changed == ["i"]:
+                assert params["i"] in {5, 15}
+            else:
+                assert params["f"] in {0.25, 0.75}
+
+    def test_more_requested_than_available_perturbs_everything(self) -> None:
+        study = _int_study(n_params=3)
+        best = min(completed_trials(study), key=lambda t: t.value).params
+        sampler = SASampler(
+            seed=6, n_startup_trials=5, neighbor_range_factor=0.1, n_perturbed=10
+        )
+        space = {name: distributions.IntDistribution(0, 9) for name in best}
+        for params in _proposals(sampler, study, space, 30):
+            assert all(params[n] != best[n] for n in best)
+
+    def test_proposals_are_reproducible_and_stateless(self) -> None:
+        def make() -> SASampler:
+            return SASampler(seed=7, n_startup_trials=5, temperature=2.0, n_perturbed=2)
+
+        fresh = _run(
+            optuna.storages.InMemoryStorage(),
+            "s",
+            make,
+            40,
+            space=_MIXED_SPACE,
+            objective=_mixed_objective,
+        )
+        lived = _run(
+            optuna.storages.InMemoryStorage(),
+            "s",
+            make,
+            40,
+            space=_MIXED_SPACE,
+            objective=_mixed_objective,
+            fresh_each_ask=False,
+        )
+        assert fresh == lived
+
+    def test_only_a_few_parameters_differ_between_accepted_steps(self) -> None:
+        """The chain moves locally: neighbouring proposals share most coordinates."""
+        history = _run(
+            optuna.storages.InMemoryStorage(),
+            "s",
+            lambda: SASampler(
+                seed=8, n_startup_trials=5, temperature=1e-9, n_perturbed=2
+            ),
+            60,
+            space={f"p{i}": distributions.IntDistribution(0, 9) for i in range(20)},
+            objective=lambda p: float(sum(p.values())),
+        )
+        after = history[5:]
+        diffs = [
+            sum(a[n] != b[n] for n in a) for a, b in zip(after, after[1:], strict=False)
+        ]
+        assert max(diffs) <= 4
+
+    def test_resolver_forwards_n_perturbed(self) -> None:
+        sampler = resolve_sampler(SASamplerSpec(n_perturbed=3))
+        assert isinstance(sampler, SASampler)
+        assert sampler._n_perturbed == 3
+        assert resolve_sampler(SASamplerSpec())._n_perturbed is None  # type: ignore[attr-defined]
+
+    @pytest.mark.parametrize("bad", [0, -1])
+    def test_invalid_values_are_rejected(self, bad: int) -> None:
+        with pytest.raises(ValidationError):
+            SASamplerSpec(n_perturbed=bad)
+        with pytest.raises(ValueError, match="n_perturbed"):
+            SASampler(n_perturbed=bad)
+
+    def test_the_default_is_part_of_the_spec(self) -> None:
+        assert SASamplerSpec().n_perturbed is None
+        assert SASamplerSpec().model_dump(mode="json")["n_perturbed"] is None

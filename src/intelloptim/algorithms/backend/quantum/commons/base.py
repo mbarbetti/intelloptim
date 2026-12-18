@@ -68,7 +68,8 @@ _TAG_EXECUTOR = 13
 ExecutorFactory = Callable[[np.random.Generator, ResourceLedger], QuantumExecutor]
 """Builds the executor an update trains on, from an rng and the ledger to update."""
 
-_PRIOR_CACHE: Dict[Tuple[str, int, str], Snapshot] = {}
+_PRIOR_CACHE: Dict[Tuple[str, int, str, QuantumPolicyConfig], Snapshot] = {}
+"""Initial policies, by search space, seed, sampler class and the whole configuration."""
 _PRIOR_CACHE_SIZE = 32
 
 
@@ -189,7 +190,12 @@ class QuantumPolicySampler(BaseSampler):
                     "space or sampler layout; start a new study"
                 )
             return snapshot
-        key = (digest, seed_key(self._config.seed, study), type(self).__name__)
+        key = (
+            digest,
+            seed_key(self._config.seed, study),
+            type(self).__name__,
+            self._config,
+        )
         cached = _PRIOR_CACHE.get(key)
         if cached is None:
             policy = QuantumPolicy(self._config, layout)

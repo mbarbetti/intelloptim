@@ -27,7 +27,7 @@ from intelloptim.core.samplers.quantum import SimQuantumGausSamplerSpec
 
 
 def test_api_version_constant() -> None:
-    assert API_VERSION == "v2"
+    assert API_VERSION == "v3"
 
 
 def test_resolve_request_round_trip() -> None:
@@ -229,8 +229,8 @@ def test_trial_record_rejects_unknown_fields_and_keeps_latest_value() -> None:
 def test_version_response_names_each_component() -> None:
     from intelloptim._internal.schemas import VersionResponse
 
-    v = VersionResponse(sdk_version="0.2.0", api_version="v2", server_version="0.1.0")
-    assert (v.sdk_version, v.api_version, v.server_version) == ("0.2.0", "v2", "0.1.0")
+    v = VersionResponse(sdk_version="0.2.0", api_version="v3", server_version="0.1.0")
+    assert (v.sdk_version, v.api_version, v.server_version) == ("0.2.0", "v3", "0.1.0")
 
 
 def test_error_code_values_are_the_wire_strings() -> None:

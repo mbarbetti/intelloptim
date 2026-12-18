@@ -72,6 +72,13 @@ class SASamplerSpec(BaseSamplerSpec):
         neighbor_range_factor (float): Neighbourhood size as a fraction of the
             search range, or the probability of changing a categorical value,
             in ``(0, 1]``. Defaults to ``0.1``.
+        n_perturbed (Optional[int]): Number of parameters changed in one
+            proposal, at least ``1``. ``None`` perturbs every parameter. With a
+            number, that many parameters are drawn at random and the others
+            keep the value of the current point; a drawn parameter always
+            changes (a categorical moves to another category, an integer or
+            stepped parameter by at least one step). Use it to keep the
+            neighbourhood small in a large search space. Defaults to ``None``.
     """
 
     kind: Literal[SamplerKind.SA] = SamplerKind.SA
@@ -81,6 +88,7 @@ class SASamplerSpec(BaseSamplerSpec):
     temperature: float = Field(default=100.0, gt=0, allow_inf_nan=False)
     cooldown_factor: float = Field(default=0.9, gt=0, le=1)
     neighbor_range_factor: float = Field(default=0.1, gt=0, le=1)
+    n_perturbed: Optional[int] = Field(default=None, ge=1)
 
 
 class OWGSamplerSpec(BaseRebuildSamplerSpec):
