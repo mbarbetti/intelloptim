@@ -34,14 +34,14 @@ def advantages(rewards: np.ndarray, mode: str) -> np.ndarray:
     """
     r = np.asarray(rewards, dtype=float)
     if mode == "mean":
-        return r - float(r.mean())
+        return np.asarray(r - float(r.mean()))
     if mode == "standardize":
         std = float(r.std())
         return (r - float(r.mean())) / std if std > 1e-12 else np.zeros_like(r)
     if mode == "rank":
         if r.size < 2:
             return np.zeros_like(r)
-        return (_average_ranks(r) - (r.size - 1) / 2.0) / (r.size - 1)
+        return np.asarray((_average_ranks(r) - (r.size - 1) / 2.0) / (r.size - 1))
     raise ValueError(f"unknown advantage mode: {mode!r}")
 
 
