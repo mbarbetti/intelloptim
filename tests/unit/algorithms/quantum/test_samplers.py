@@ -187,6 +187,34 @@ class TestAsk:
 
         assert params(1) == params(1) and params(1) != params(2)
 
+    def test_the_initial_policy_depends_on_every_setting_not_only_on_the_seed(
+        self,
+    ) -> None:
+        """Samplers that differ only in ``init_scale`` must not share a first policy."""
+
+        def spread(**overrides: Any) -> float:
+            study = _study(FLOATS, _sampler(seed=9, **overrides))
+            draws = [
+                list(study.ask(fixed_distributions=FLOATS).params.values())
+                for _ in range(60)
+            ]
+            return float(np.std(draws))
+
+        narrow, wide = spread(init_scale=0.3), spread(init_scale=3.0)
+        assert wide > 1.5 * narrow
+        assert spread(init_scale=0.3) == narrow
+
+    def test_the_same_settings_reuse_the_cached_initial_policy(self) -> None:
+        from intelloptim.algorithms.backend.quantum.commons import base
+
+        study = _study(FLOATS, _sampler(seed=10, init_scale=2.0))
+        study.ask(fixed_distributions=FLOATS)
+        size = len(base._PRIOR_CACHE)
+        for _ in range(3):
+            other = _study(FLOATS, _sampler(seed=10, init_scale=2.0))
+            other.ask(fixed_distributions=FLOATS)
+        assert len(base._PRIOR_CACHE) == size
+
     def test_without_a_declared_space_nothing_is_relative(self) -> None:
         study = optuna.create_study(sampler=_sampler())
         assert study.ask().params == {}

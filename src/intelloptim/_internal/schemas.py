@@ -24,7 +24,7 @@ from intelloptim.core.parameters import ParameterSpec
 from intelloptim.core.pruners import PrunerSpec
 from intelloptim.core.samplers import SamplerSpec
 
-API_VERSION = "v2"
+API_VERSION = "v3"
 """Version of the wire protocol, bumped on any breaking change to a model."""
 
 
