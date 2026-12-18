@@ -7,13 +7,35 @@ version is below 1.0, minor releases may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- `SASamplerSpec.n_perturbed`: how many parameters one simulated-annealing
+  proposal changes. The default, `None`, perturbs all of them as before. With a
+  number, only that many parameters (chosen at random) change and the rest keep
+  the value of the current point; a chosen integer or stepped parameter always
+  moves by at least one step, and a chosen categorical always switches. Without
+  it, a search space of many parameters is explored by near-random jumps, and an
+  integer step below half a cell rounds to no move at all.
+
 ### Changed
+
+- `API_VERSION` is `v3`. The new field is part of the SA spec, so a client on
+  this release and a server on an older one no longer agree on the wire format;
+  `create_study` raises `IncompatibleServerError` with the `pip install` that
+  aligns them. The study id and the config digest of **every** SA study change,
+  because the defaults of a spec are part of the hash; a study created before
+  this release is a different study from the same spec created now.
 
 - `plot_history` draws the rolling mean in black. It was the same grey as the trial
   points, which made it hard to tell from them.
 
 ### Fixed
 
+- The quantum samplers shared one cached initial policy between samplers that
+  differ only in a setting such as `init_scale` or `theta_init_std`, when they have
+  the same seed and search space: whichever was built first in a process decided
+  the starting policy of the others, so a change of such a setting had no effect
+  until the process restarted. The cache is now keyed by the whole configuration.
 - `Client.server_version` no longer fails when `/version` answers with something
   that is not a version report, for example the dashboard page of a reverse proxy
   that does not forward the route. It logs a warning and skips the version check,
