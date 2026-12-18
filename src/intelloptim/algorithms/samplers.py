@@ -123,6 +123,7 @@ def _resolve_sa(spec: SASamplerSpec) -> optuna.samplers.BaseSampler:
         neighbor_range_factor=spec.neighbor_range_factor,
         n_startup_trials=spec.n_startup_trials,
         seed=spec.seed,
+        n_perturbed=spec.n_perturbed,
     )
 
 

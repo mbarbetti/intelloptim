@@ -83,6 +83,16 @@ class SASampler(BaseSampler):
         seed (Optional[int]): Random seed for reproducibility. ``None`` seeds
             from the study name, so suggestions are still deterministic for a
             given study and its history. Defaults to ``None``.
+        n_perturbed (Optional[int]): Number of parameters changed in one
+            proposal. ``None`` perturbs every parameter, as described above.
+            With a number, that many parameters (all of them if there are fewer)
+            are drawn at random and the others keep the value of the current
+            point. A parameter that is drawn always changes: a categorical
+            moves to another category, and an integer or stepped parameter
+            moves by at least one step, within ``neighbor_range_factor`` of its
+            range. Use it when the neighbourhood should be small, for example a
+            few turbines of a layout, whatever the size of the search space.
+            Defaults to ``None``.
 
     Raises:
         ValueError: If an argument is outside its valid range. At sampling
@@ -97,6 +107,7 @@ class SASampler(BaseSampler):
         neighbor_range_factor: float = 0.1,
         n_startup_trials: int = 10,
         seed: Optional[int] = None,
+        n_perturbed: Optional[int] = None,
     ) -> None:
         if not (math.isfinite(temperature) and temperature > 0):
             raise ValueError(f"temperature must be positive and finite: {temperature}")
@@ -108,11 +119,14 @@ class SASampler(BaseSampler):
             )
         if n_startup_trials < 0:
             raise ValueError(f"n_startup_trials must be >= 0: {n_startup_trials}")
+        if n_perturbed is not None and n_perturbed < 1:
+            raise ValueError(f"n_perturbed must be >= 1: {n_perturbed}")
         self._temperature = temperature
         self._cooldown_factor = cooldown_factor
         self._neighbor_range_factor = neighbor_range_factor
         self._n_startup_trials = max(n_startup_trials, 1)
         self._seed = seed
+        self._n_perturbed = n_perturbed
 
     def infer_relative_search_space(
         self, study: Study, trial: FrozenTrial
@@ -159,10 +173,23 @@ class SASampler(BaseSampler):
 
         current, temperature = self._replay(study, completed, maximize)
         rng = make_rng(self._seed, study, trial.number, _TAG_PROPOSE)
-        params = {
-            name: self._neighbor(dist, current.params[name], rng)
-            for name, dist in search_space.items()
-        }
+        if self._n_perturbed is None:
+            params = {
+                name: self._neighbor(dist, current.params[name], rng)
+                for name, dist in search_space.items()
+            }
+        else:
+            names = sorted(search_space)
+            count = min(self._n_perturbed, len(names))
+            chosen = {names[i] for i in rng.choice(len(names), count, replace=False)}
+            params = {
+                name: (
+                    self._changed_neighbor(dist, current.params[name], rng)
+                    if name in chosen
+                    else current.params[name]
+                )
+                for name, dist in search_space.items()
+            }
         _log.debug(
             "sa proposal",
             extra={
@@ -308,10 +335,70 @@ class SASampler(BaseSampler):
         choices = dist.choices
         if len(choices) < 2 or rng.uniform() >= self._neighbor_range_factor:
             return current
+        return self._switch_category(choices, current, rng)
+
+    @staticmethod
+    def _switch_category(
+        choices: Tuple[Any, ...], current: Any, rng: np.random.Generator
+    ) -> Any:
+        """Pick a category other than *current*, uniformly."""
         index = int(rng.integers(len(choices) - 1))
         if index >= choices.index(current):
             index += 1
         return choices[index]
+
+    def _changed_neighbor(
+        self,
+        dist: distributions.BaseDistribution,
+        current: Any,
+        rng: np.random.Generator,
+    ) -> Any:
+        """Neighbour of *current* that is different from it, when one exists.
+
+        Used when only some parameters are perturbed, so that a drawn
+        parameter never keeps its value by rounding or by chance.
+        """
+        if isinstance(dist, distributions.CategoricalDistribution):
+            if len(dist.choices) < 2:
+                return current
+            return self._switch_category(dist.choices, current, rng)
+        step: float
+        if isinstance(dist, distributions.IntDistribution):
+            if not dist.log:
+                return self._changed_int(dist, int(current), rng)
+            value = self._neighbor(dist, current, rng)
+            step = dist.step
+        elif isinstance(dist, distributions.FloatDistribution):
+            value = self._neighbor(dist, current, rng)
+            if dist.step is None:
+                return value
+            step = dist.step
+        else:
+            raise ValueError(f"Unsupported distribution: {dist!r}")
+        if value != current:
+            return value
+        options = [
+            candidate
+            for candidate in (current - step, current + step)
+            if dist.low <= candidate <= dist.high
+        ]
+        return options[int(rng.integers(len(options)))] if options else current
+
+    def _changed_int(
+        self,
+        dist: distributions.IntDistribution,
+        current: int,
+        rng: np.random.Generator,
+    ) -> int:
+        step = dist.step
+        span = (dist.high - dist.low) * self._neighbor_range_factor / step
+        reach = max(1, round(span))
+        options = [
+            current + offset * step
+            for offset in range(-reach, reach + 1)
+            if offset != 0 and dist.low <= current + offset * step <= dist.high
+        ]
+        return options[int(rng.integers(len(options)))] if options else current
 
 
 __all__ = ["SASampler"]
